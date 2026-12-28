@@ -142,6 +142,10 @@ bin/shardwave bench --stages gpt2/0:6@local,gpt2/6:12@PC:7001 --baseline gpt2/0:
 
 - `make check` — vet, lint, Go tests with `-race`, 90% coverage per package.
 - `make check-python` — lint and tests of the worker, 90% coverage.
+- `node site/build.mjs` — build the project page into `site/dist` with Node.js 24,
+  the version used by the publishing workflow. No extra packages are needed.
+
+The [Go style guide](docs/GO_STYLE.md) covers the rules checked in review.
 
 No test downloads weights: those that run a model make a tiny random one. Go
 tests that need the Python environment skip without it and say so.
