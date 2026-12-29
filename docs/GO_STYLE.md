@@ -44,7 +44,7 @@ reasoning, which is usually better than the rule.
 - A method that implements a standard interface says so and nothing more:
   `// MarshalBinary implements encoding.BinaryMarshaler.`
 - Inline comments explain a *why* the code cannot say. Rationale and
-  alternatives go in the walkthrough, the ADR, or the commit message. (This repo.)
+  alternatives go in the pull request, the ADR, or the commit message. (This repo.)
 
 ## 4. Errors
 
