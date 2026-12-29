@@ -35,15 +35,21 @@ jobs:
       - run: go test -race -count=1 ./...
 
   python:
-    name: worker (macos, cpu, no weights)
-    runs-on: macos-latest # its PyTorch wheel is small; the one for Linux brings CUDA
+    name: worker (linux, cpu, no weights)
+    runs-on: ubuntu-latest
+    env:
+      UV_NO_SYNC: 1 # or uv run replaces the PyTorch installed below
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
       - uses: astral-sh/setup-uv@v10.4.2
-      - run: uv sync --project python --locked
+      # The locked versions, except PyTorch: the locked one brings 3 GB of CUDA.
+      - run: |
+          uv venv --project python python/.venv
+          uv export --project python --locked --prune torch --no-hashes --no-emit-project --output-file requirements.txt
+          uv pip install --python python/.venv --torch-backend cpu --requirements requirements.txt --editable python
       - run: make check-python
       # The Go tests that start a real worker, which the other jobs skip.
       - run: go test -race -count=1 ./internal/executor/python ./internal/node ./cmd/shardwave
