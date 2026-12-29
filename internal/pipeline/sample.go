@@ -43,7 +43,10 @@ func (s *sampler) next(logits []float32) (int64, error) {
 	// the cumulative probabilities it would matter at every one of them.
 	token, highest := best, math.Inf(-1)
 	for i, l := range logits {
-		noise := -math.Log(s.rng.ExpFloat64())
+		noise := math.Inf(1)
+		for math.IsInf(noise, 1) { // from a 0, which would win against any logit
+			noise = -math.Log(s.rng.ExpFloat64())
+		}
 		// Relative to the largest logit, so that the division cannot overflow.
 		if v := (float64(l)-top)/s.temperature + noise; v > highest {
 			token, highest = i, v

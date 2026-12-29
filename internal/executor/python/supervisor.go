@@ -32,7 +32,6 @@ func Supervise(ctx context.Context, cfg Config, log *slog.Logger) (*Supervisor, 
 	if err != nil {
 		return nil, err
 	}
-	cfg.StartTimeout = cfg.RestartTimeout // every later start is a restart
 	ctx, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	s := &Supervisor{cfg: cfg, log: log, cancel: cancel}
 	s.worker.Store(w)
@@ -96,7 +95,10 @@ func (s *Supervisor) restart(ctx context.Context, delay time.Duration) (*Worker,
 			return nil, 0
 		}
 		delay = min(2*delay, s.cfg.maxRestartDelay)
-		w, err := Start(ctx, s.cfg)
+		limited, cancel := context.WithTimeoutCause(ctx, s.cfg.RestartTimeout,
+			fmt.Errorf("worker was not ready within %v: %w", s.cfg.RestartTimeout, context.DeadlineExceeded))
+		w, err := Start(limited, s.cfg)
+		cancel()
 		if err == nil {
 			s.worker.Store(w)
 			s.log.Info("worker restarted")

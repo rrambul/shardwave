@@ -315,8 +315,8 @@ func TestTooManyRequests(t *testing.T) {
 		}
 		guest.wantSilence(t)
 		guest.post(t, id(1), protocol.MsgExecute, execute(1000, 's', "slow"))
-		if got, err := guest.answer(t); got != 1000 || err == nil {
-			t.Errorf("answer = %d, %v, want 1000 refused", got, err)
+		if got, err := guest.answer(t); got != 1000 || !errors.Is(err, executor.ErrStageDown) {
+			t.Errorf("answer = %d, %v, want 1000, ErrStageDown", got, err)
 		}
 
 		// Refusals that cannot be sent are bounded too, and the node goes on.
@@ -343,8 +343,12 @@ func TestTooManySessions(t *testing.T) {
 			m := execute(uint64(i), 0, "s")
 			m.Session = [16]byte{byte(i), byte(i >> 8)}
 			guest.post(t, id(1), protocol.MsgExecute, m)
-			if _, err := guest.answer(t); (err != nil) != (i == maxSessions) {
-				t.Fatalf("session %d: %v", i, err)
+			var want error
+			if i == maxSessions {
+				want = executor.ErrStageDown // which a caller retries, on another node if it has one
+			}
+			if _, err := guest.answer(t); !errors.Is(err, want) {
+				t.Fatalf("session %d: %v, want %v", i, err, want)
 			}
 		}
 	})
@@ -671,6 +675,27 @@ func TestMalformedMessages(t *testing.T) {
 			})
 		})
 	}
+}
+
+func TestUnreadableRequestIsAnswered(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		_, _, guest, _ := serving(t, &fakeExecutor{})
+		m := execute(7, 's', "ok")
+		payload, err := m.MarshalBinary()
+		if err != nil {
+			t.Fatal(err)
+		}
+		var buf bytes.Buffer
+		if err := protocol.WriteFrame(&buf, protocol.Frame{Type: protocol.MsgExecute, Payload: payload[:len(payload)-1]}); err != nil {
+			t.Fatal(err)
+		}
+		if err := guest.Send(t.Context(), id(1), buf.Bytes()); err != nil {
+			t.Fatal(err)
+		}
+		if got, err := guest.answer(t); got != 7 || err == nil {
+			t.Errorf("answer = %d, %v, want 7 refused", got, err)
+		}
+	})
 }
 
 func TestRequestsThatCannotBeServed(t *testing.T) {

@@ -19,8 +19,7 @@ import (
 )
 
 const (
-	defaultStartTimeout    = 10 * time.Minute // the first start may download weights
-	defaultRestartTimeout  = time.Minute      // the weights are on disk by then
+	defaultRestartTimeout  = time.Minute
 	defaultRequestTimeout  = time.Minute
 	defaultCloseGrace      = 5 * time.Second
 	defaultRestartDelay    = time.Second
@@ -34,15 +33,16 @@ var ErrWorkerExited = errors.New("python: worker exited")
 
 // Config describes the worker to start.
 type Config struct {
-	Command      []string // default: uv run --project python python -m shardwave_worker
-	Model        string
-	Layers       string        // half-open range, "A:B"
-	Device       string        // default: auto
-	DType        string        // of the parameters and the KV cache, f32 or bf16; default: f32
-	Stderr       io.Writer     // the worker's logs; nil discards them
-	StartTimeout time.Duration // default: 10 minutes
+	Command []string // default: uv run --project python python -m shardwave_worker
+	Model   string
+	Layers  string    // half-open range, "A:B"
+	Device  string    // default: auto
+	DType   string    // of the parameters and the KV cache, f32 or bf16; default: f32
+	Stderr  io.Writer // the worker's logs; nil discards them
 
-	// RestartTimeout replaces StartTimeout when Supervise starts a worker again.
+	// RestartTimeout is how long a worker that Supervise starts again may take
+	// to be ready. The first start has no limit but its context, because it may
+	// download weights, and a download that is stopped starts over.
 	// Default: 60 seconds.
 	RestartTimeout time.Duration
 
@@ -69,7 +69,6 @@ func (c Config) withDefaults() Config {
 	if c.Stderr == nil {
 		c.Stderr = io.Discard
 	}
-	c.StartTimeout = cmp.Or(c.StartTimeout, defaultStartTimeout)
 	c.RestartTimeout = cmp.Or(c.RestartTimeout, defaultRestartTimeout)
 	c.RequestTimeout = cmp.Or(c.RequestTimeout, defaultRequestTimeout)
 	c.closeGrace = cmp.Or(c.closeGrace, defaultCloseGrace)
@@ -83,8 +82,7 @@ func (c Config) withDefaults() Config {
 // start only; the worker then runs until Close.
 func Start(ctx context.Context, cfg Config) (*Worker, error) {
 	cfg = cfg.withDefaults()
-	ctx, cancel := context.WithTimeoutCause(ctx, cfg.StartTimeout,
-		fmt.Errorf("worker was not ready within %v: %w", cfg.StartTimeout, context.DeadlineExceeded))
+	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 
 	var lc net.ListenConfig

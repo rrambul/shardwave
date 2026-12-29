@@ -23,8 +23,9 @@ const (
 )
 
 var (
-	errBusy     = errors.New("node: too many requests in progress")
-	errSessions = errors.New("node: too many open sessions")
+	// These two pass, so the caller may try again or go to another node.
+	errBusy     = fmt.Errorf("%w: too many requests in progress", executor.ErrStageDown)
+	errSessions = fmt.Errorf("%w: too many open sessions", executor.ErrStageDown)
 	errNotOwner = errors.New("node: session belongs to another peer")
 )
 

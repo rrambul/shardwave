@@ -285,6 +285,14 @@ A generation survives the failures that
 **Non-goals:** choosing another node for a lost stage, replicated caches,
 surviving the loss of the coordinator.
 
+### Next — A model that needs two machines
+
+Half precision, uneven splits and spare nodes work. What is missing is in
+[#3](https://github.com/rrambul/shardwave/issues/3), beginning with weights that
+are split over several files
+([#36](https://github.com/rrambul/shardwave/issues/36)). The run over a real
+network is [#1](https://github.com/rrambul/shardwave/issues/1).
+
 ### Future (unordered, pulled in by need)
 
 finding another node for a lost stage by itself (`--stages` can name several) ·

@@ -293,6 +293,9 @@ func (n *Node) dispatch(ctx context.Context, from peer.ID, payload []byte) error
 	case protocol.MsgExecute:
 		var m protocol.Execute
 		if err := m.UnmarshalBinary(f.Payload); err != nil {
+			if m.ID != 0 { // else the peer would wait for its time limit
+				n.reject(ctx, from, m.ID, err)
+			}
 			return err
 		}
 		n.handleExecute(ctx, from, &m)

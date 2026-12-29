@@ -327,9 +327,6 @@ func (g *generation) pass(ctx context.Context, pos int, input []int64, stats []S
 		out, cost, err := execute(ctx, g.opts.StageTimeout, s.Executor, executor.Request{
 			Session: g.session, Stage: id, UseCache: g.opts.UseCache, Pos: pos, Input: x,
 		})
-		if id != s.ID && errors.Is(err, executor.ErrUnknownStage) {
-			err = fmt.Errorf("%w; if %q is served there, that node runs an older version of shardwave", err, s.ID)
-		}
 		if err != nil {
 			return protocol.Tensor{}, err
 		}

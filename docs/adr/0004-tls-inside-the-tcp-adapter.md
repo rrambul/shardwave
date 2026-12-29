@@ -43,7 +43,7 @@ ADR-0002 names transport encryption as a trigger to evaluate `go-libp2p`:
    punching [depends on relays](https://pkg.go.dev/github.com/libp2p/go-libp2p#EnableHolePunching)
    that somebody has to run. Adopting it for encryption alone replaces the
    connection handling we wrote to learn from.
-3. **Dependencies.** Our Go module has none. A host with only TCP and Noise builds
+3. **Dependencies.** Our Go module has only `golang.org/x`. A host with only TCP and Noise builds
    329 packages from 81 modules (`go list -deps`, v0.55.0).
 4. **Little is lost if libp2p comes later.** It
    [accepts our ed25519 keys](https://pkg.go.dev/github.com/libp2p/go-libp2p/core/crypto#UnmarshalEd25519PrivateKey).

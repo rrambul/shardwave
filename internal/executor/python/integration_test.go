@@ -8,7 +8,6 @@ import (
 	"path/filepath"
 	"slices"
 	"testing"
-	"time"
 
 	"github.com/rrambul/shardwave/internal/executor"
 	"github.com/rrambul/shardwave/internal/executor/mock"
@@ -28,13 +27,12 @@ func TestPythonMatchesMock(t *testing.T) {
 	var stderr bytes.Buffer
 	w, err := Start(t.Context(), Config{
 		// --no-sync: a test must not change the environment.
-		Command:      []string{"uv", "run", "--no-sync", "--project", project, "python", "-m", "shardwave_worker"},
-		Model:        "matmul",
-		Layers:       "3:4",
-		Device:       "cpu",
-		Stderr:       &stderr,
-		StartTimeout: 2 * time.Minute,
-		closeGrace:   patience,
+		Command:    []string{"uv", "run", "--no-sync", "--project", project, "python", "-m", "shardwave_worker"},
+		Model:      "matmul",
+		Layers:     "3:4",
+		Device:     "cpu",
+		Stderr:     &stderr,
+		closeGrace: patience,
 	})
 	if err != nil {
 		t.Fatalf("Start() error = %v", err)

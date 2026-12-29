@@ -6,7 +6,9 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+import tiny_hub
 import torch
+from safetensors.torch import load_file, save_file
 from tiny_hub import save_model
 from tokenizers import Tokenizer
 from tokenizers.models import WordLevel
@@ -75,6 +77,21 @@ def run(stages, tokens, **kwargs):
         x, nanos = stage(request("", x, **kwargs))
         assert nanos > 0
     return x
+
+
+# The scores of the first eight syllables, from GPT2LMHeadModel and LlamaForCausalLM of
+# transformers 4.57.0 with the files that save_model writes for these models.
+REFERENCE = {
+    gpt2.Model: [4.91862, -4.3023, -6.29626, -0.09754, 5.02747, 0.79918, -5.815, 5.1662],
+    llama.Model: [0.61411, -2.4894, -0.49073, -0.82052, -3.8962, -2.76132, 3.25085, 4.90791],
+}
+
+
+def test_scores_equal_the_reference(arch):
+    stage = LayerStage(tiny_hub.tiny_model(arch), CPU)
+    scores = run([stage], np.array([[3, 250, 301, 199, 370, 257, 222, 310]]))[0]
+    got = scores[tiny_hub.FIRST_SYLLABLE :][:8]
+    np.testing.assert_allclose(got, REFERENCE[arch], rtol=0, atol=1e-4)
 
 
 def test_two_stages_equal_one(full):
@@ -324,6 +341,27 @@ def test_rope_scaling_is_refused():
     llama.Config.from_json(config | {"rope_scaling": None})
     with pytest.raises(ValueError, match=r"^rope_scaling is not supported: .*llama3"):
         llama.Config.from_json(config | {"rope_scaling": {"rope_type": "llama3", "factor": 8.0}})
+
+
+def test_other_activations_are_refused():
+    config = CONFIGS[llama.Model]
+    llama.Config.from_json(config | {"hidden_act": "silu"})
+    with pytest.raises(ValueError, match=r"^hidden_act is not supported: gelu"):
+        llama.Config.from_json(config | {"hidden_act": "gelu"})
+
+
+def test_unknown_weights_are_refused(full, repo):
+    arch, path = type(full), repo("model.safetensors")
+    weights = load_file(path)
+    ignored = {f"h.{i}{suffix}": torch.ones(1) for i in range(LAYERS) for suffix in arch.ignored}
+    save_file(weights | ignored, path)
+    load_files("m", arch, repo, 0, LAYERS, CPU)
+
+    # Also when the tensor belongs to a layer of another stage.
+    save_file(weights | {f"{arch.prefix}x.{LAYERS - 1}.q_norm.weight": torch.ones(1)}, path)
+    for first, last in [(0, SPLIT), (SPLIT, LAYERS)]:
+        with pytest.raises(ValueError, match=r"^1 tensors are not supported, such as .*q_norm"):
+            load_files("m", arch, repo, first, last, CPU)
 
 
 def test_stage_holds_only_its_layers(full, repo):

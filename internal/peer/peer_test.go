@@ -2,7 +2,6 @@ package peer
 
 import (
 	"crypto/ed25519"
-	"crypto/rand"
 	"errors"
 	"os"
 	"path/filepath"
@@ -31,32 +30,6 @@ func TestIDIsDerivedFromPublicKey(t *testing.T) {
 	k := mustGenerate(t)
 	if got, want := k.ID(), IDFromPublicKey(k.PublicKey()); got != want {
 		t.Fatalf("ID() = %s, want %s", got, want)
-	}
-}
-
-func TestFromSeedIsDeterministic(t *testing.T) {
-	seed := make([]byte, ed25519.SeedSize)
-	if _, err := rand.Read(seed); err != nil {
-		t.Fatal(err)
-	}
-	a, err := FromSeed(seed)
-	if err != nil {
-		t.Fatalf("FromSeed: %v", err)
-	}
-	b, err := FromSeed(seed)
-	if err != nil {
-		t.Fatalf("FromSeed: %v", err)
-	}
-	if a.ID() != b.ID() {
-		t.Fatalf("FromSeed(seed) twice gave IDs %s and %s, want equal", a.ID(), b.ID())
-	}
-}
-
-func TestFromSeedRejectsWrongLength(t *testing.T) {
-	for _, n := range []int{0, 31, 33, 64} {
-		if _, err := FromSeed(make([]byte, n)); err == nil {
-			t.Errorf("FromSeed(%d bytes) = nil error, want error", n)
-		}
 	}
 }
 

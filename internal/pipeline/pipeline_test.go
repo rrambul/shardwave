@@ -292,19 +292,6 @@ func TestOneStageHoldsTheModel(t *testing.T) {
 	}
 }
 
-func TestOlderNode(t *testing.T) {
-	m := &fakeModel{hook: func(_ context.Context, req executor.Request) (*protocol.Tensor, error) {
-		if strings.HasSuffix(string(req.Stage), "/next") {
-			return nil, executor.ErrUnknownStage
-		}
-		return nil, nil
-	}}
-	_, err := newPipeline(t, m).Generate(t.Context(), "abc", Options{MaxTokens: 1, RetryFor: time.Hour}, nil)
-	if !errors.Is(err, executor.ErrUnknownStage) || !strings.Contains(err.Error(), `if "org/m/2:3" is served there, that node runs an older version`) {
-		t.Errorf("Generate() = %v, want ErrUnknownStage and its likely cause", err)
-	}
-}
-
 func TestGenerateRejects(t *testing.T) {
 	tensor := func(x protocol.Tensor) *protocol.Tensor { return &x }
 	nan := float32(math.NaN())
@@ -527,6 +514,30 @@ func TestSampler(t *testing.T) {
 		if _, err := s.next(logits); err == nil {
 			t.Errorf("next(%v) succeeded", logits)
 		}
+	}
+}
+
+// zeroOnce is a source whose second number is 0.
+type zeroOnce struct {
+	rand.Source
+	calls int
+}
+
+func (z *zeroOnce) Uint64() uint64 {
+	if z.calls++; z.calls == 2 {
+		return 0
+	}
+	return z.Source.Uint64()
+}
+
+func TestSamplerSurvivesZero(t *testing.T) {
+	src := &zeroOnce{Source: rand.NewPCG(1, 1)}
+	s := &sampler{temperature: 1, rng: rand.New(src)} //nolint:gosec // reproducible test data
+	if got, err := s.next([]float32{100, 0, 0}); got != 0 || err != nil {
+		t.Errorf("next() = %d, %v, want 0, the only likely token", got, err)
+	}
+	if src.calls != 4 {
+		t.Errorf("drew %d numbers, want 4: one for each token and one again", src.calls)
 	}
 }
 

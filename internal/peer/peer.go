@@ -56,22 +56,6 @@ func Generate() (*Identity, error) {
 	return &Identity{priv: priv}, nil
 }
 
-// FromSeed reconstructs an identity from its 32-byte seed.
-func FromSeed(seed []byte) (*Identity, error) {
-	k, err := fromSeed(seed)
-	if err != nil {
-		return nil, fmt.Errorf("peer: %w", err)
-	}
-	return k, nil
-}
-
-func fromSeed(seed []byte) (*Identity, error) {
-	if len(seed) != ed25519.SeedSize {
-		return nil, fmt.Errorf("seed is %d bytes, want %d", len(seed), ed25519.SeedSize)
-	}
-	return &Identity{priv: ed25519.NewKeyFromSeed(seed)}, nil
-}
-
 // PublicKey returns the public half of the keypair.
 func (k *Identity) PublicKey() ed25519.PublicKey {
 	return k.priv.Public().(ed25519.PublicKey)
@@ -108,11 +92,10 @@ func Load(path string) (*Identity, error) {
 	if err != nil {
 		return nil, fmt.Errorf("peer: load %s: %w", path, err)
 	}
-	k, err := fromSeed(seed)
-	if err != nil {
-		return nil, fmt.Errorf("peer: load %s: %w", path, err)
+	if len(seed) != ed25519.SeedSize {
+		return nil, fmt.Errorf("peer: load %s: seed is %d bytes, want %d", path, len(seed), ed25519.SeedSize)
 	}
-	return k, nil
+	return &Identity{priv: ed25519.NewKeyFromSeed(seed)}, nil
 }
 
 // LoadOrGenerate loads the identity at path, generating and saving a new one
