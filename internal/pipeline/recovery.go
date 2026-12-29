@@ -32,6 +32,7 @@ type generation struct {
 
 	session    executor.Session
 	cached     int // tokens that every stage holds for session
+	hidden     int // size of the activations of one token; 0 until a stage returned some
 	recoveries int
 	releases   sync.WaitGroup // of abandoned sessions
 }

@@ -161,7 +161,8 @@ Not recovered:
 
 Without a KV cache (`--no-cache`, and half of `bench`) a split model sends the
 whole sequence at once, and a message holds at most 16 MiB. For `smollm2` that is
-7281 tokens, less than its context of 8192.
+7281 tokens, less than its context of 8192. With a cache, a long prompt is sent
+in parts that fit.
 
 Peers prove who they are when they connect, and nothing after that is protected:
 traffic is **neither encrypted nor authenticated**, and whoever sits between two

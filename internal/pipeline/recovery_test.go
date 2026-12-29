@@ -283,7 +283,7 @@ func TestRecoversFromAnyLostRequest(t *testing.T) {
 		{"max tokens", shortRun, 7, false},
 		{"eos", shortRun, 7, true},
 		{"prefill in three passes", strings.Repeat("ab ", 700), 3, false},
-		{"prefill in two passes only when resuming", strings.Repeat("a", maxPassTokens-1), 4, false},
+		{"prefill in other passes when resuming", strings.Repeat("a", maxPassTokens-1), 4, false},
 	}
 	for _, text := range texts {
 		for _, useCache := range []bool{true, false} {
