@@ -23,21 +23,25 @@ network until a token comes out the other end.
 
 ## 2. Why this exists
 
-**Learning is the priority.** Shardwave is not a product, a company, or a path
-to profit. Every decision in this document optimizes for *understanding the
-hard parts*, not for shipping. When a choice trades learning for speed, we
-choose learning.
+Many open models need more memory than one consumer GPU has, while the machines
+that one person or a group of friends owns may have enough together. Shardwave
+exists to let those machines run one model, in the open and without a central
+provider.
 
-Learning goals, ranked:
+What decides between two options, in this order:
 
-1. **Distributed and P2P systems in Go** — peer identity, discovery,
-   connection lifecycle, framing, failure detection. Go is both the tool and a
-   learning target.
-2. **ML systems: how distributed inference actually works** — pipeline
-   parallelism, activation transfer, KV-cache placement, what breaks over a
-   real network.
-3. **Fault-tolerant coordination** — supervision, partial failure, recovery.
-   Learned *by need*, in Go, at the moment the system first breaks.
+1. **Correct and measured.** A split model gives the result of the unsplit one,
+   and a claim about speed or recovery has an experiment behind it.
+2. **Survives failure.** Machines disappear in the middle of a text. That is a
+   normal case to design for, not an exception.
+3. **Small enough to read.** Few parts and few dependencies, so that a new
+   contributor can follow a token from one end to the other.
+
+Shardwave is early and experimental. It is free software under the MIT license,
+with no company and no plan for profit behind it.
+
+It began as a way to learn distributed systems in Go. The first ADRs name
+learning goals as reasons, and stay as they were written.
 
 ## 3. Horizons
 
@@ -188,7 +192,7 @@ heterogeneous, which is a feature.
 
 ## 8. Roadmap
 
-Sprints are scoped by what they teach, not by calendar. Each ends with
+Sprints are scoped by the question they answer, not by calendar. Each ends with
 something that runs and, from Sprint 004 on, something that is measured.
 
 ### Sprint 001 — P2P Foundation

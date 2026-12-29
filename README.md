@@ -5,10 +5,10 @@ single GPU across multiple independent machines, via distributed model
 inference. The [project page](https://rrambul.github.io/shardwave/) shows how it
 works; its source is in [`site/`](site/).
 
-**This is a learning project.** It is not a product and does not intend to
-become one. Decisions optimize for understanding distributed systems and
-distributed inference, not for shipping. Read
-[`docs/NORTH_STAR.md`](docs/NORTH_STAR.md) first.
+**Early and experimental.** Shardwave is developed in the open under the
+[MIT license](LICENSE), and [contributions are welcome](CONTRIBUTING.md). The
+[North Star](docs/NORTH_STAR.md) says what we are building, why, and what comes
+next.
 
 **Status:** GPT-2 124M and SmolLM2-135M run split across nodes, with and
 without a KV cache, and produce the same greedy text as the unsplit model. This
