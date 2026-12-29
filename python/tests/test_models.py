@@ -252,8 +252,12 @@ def test_loaded_stages_equal_the_saved_model(full, repo):
     text = {"m/0:2/encode", "m/0:2/decode", "m/0:2/eos"}
     assert set(first) == {"m/0:2", "m/0:2/next", "m/0:2/device"} | text
     assert set(second) == {"m/2:4", "m/2:4/next", "m/2:4/device"}
+    whole = load_files("m", arch, repo, 0, LAYERS, CPU)[0]["m/0:4"]
+    for name, weights in full.state_dict().items():
+        assert torch.equal(whole.model.state_dict()[name], weights), name
+    # Not against full: where weights lie in memory can change the rounding.
     got = run([first["m/0:2"], second["m/2:4"]], PROMPT)
-    np.testing.assert_array_equal(got, run([part(full, 0, LAYERS)], PROMPT))
+    np.testing.assert_array_equal(got, run([whole], PROMPT))
 
 
 def test_loaded_next_shares_the_cache(full, repo):

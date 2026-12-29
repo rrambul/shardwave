@@ -50,7 +50,6 @@ jobs:
           uv venv --project python python/.venv
           uv export --project python --locked --prune torch --no-hashes --no-emit-project --output-file requirements.txt
           uv pip install --python python/.venv --torch-backend cpu --requirements requirements.txt --editable python
-      - run: lscpu | grep 'Model name'; uv run --project python python python/diag_tmp.py
       - run: make check-python
       # The Go tests that start a real worker, which the other jobs skip.
       - run: go test -race -count=1 ./internal/executor/python ./internal/node ./cmd/shardwave
