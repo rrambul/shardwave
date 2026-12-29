@@ -13,7 +13,9 @@ import (
 
 const (
 	// Version is carried in Hello; peers with a different version are rejected.
-	Version uint8 = 1
+	// Raise it with every change to what nodes send each other: a message, an
+	// error code, or a stage name that one asks another for.
+	Version uint8 = 2
 
 	// MaxPayloadSize bounds a frame's payload. ReadFrame rejects a larger
 	// length from the header alone, before allocating.

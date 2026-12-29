@@ -268,8 +268,8 @@ func TestSuperviseBacksOff(t *testing.T) {
 
 func TestRestartDefaults(t *testing.T) {
 	c := Config{}.withDefaults()
-	if c.StartTimeout != 10*time.Minute || c.RestartTimeout != time.Minute {
-		t.Errorf("start, restart timeout = %v, %v, want 10m0s, 1m0s", c.StartTimeout, c.RestartTimeout)
+	if c.RestartTimeout != time.Minute {
+		t.Errorf("restart timeout = %v, want 1m0s", c.RestartTimeout)
 	}
 	got := []time.Duration{c.restartDelay, c.maxRestartDelay, c.stableAfter}
 	if want := []time.Duration{time.Second, 30 * time.Second, time.Minute}; !slices.Equal(got, want) {

@@ -94,7 +94,7 @@ func fakeConfig(t *testing.T, mode string) Config {
 	}
 	t.Setenv(modeEnv, mode)
 	t.Setenv("GORACE", "atexit_sleep_ms=0") // else each fake worker takes a second to exit
-	return Config{Command: []string{exe}, Model: "matmul", Layers: "0:1", StartTimeout: patience}
+	return Config{Command: []string{exe}, Model: "matmul", Layers: "0:1"}
 }
 
 func startFake(t *testing.T, mode string) (*Worker, *fakeProcess) {
@@ -393,8 +393,8 @@ func TestStartWorkerCrashes(t *testing.T) {
 	if !errors.Is(err, ErrWorkerExited) {
 		t.Fatalf("Start() error = %v, want ErrWorkerExited", err)
 	}
-	if elapsed := time.Since(began); elapsed >= cfg.StartTimeout {
-		t.Errorf("Start() took %v, want it to fail before the timeout", elapsed)
+	if elapsed := time.Since(began); elapsed >= patience {
+		t.Errorf("Start() took %v, want it to fail when the worker does", elapsed)
 	}
 	const said = "cannot load matmul 0:1 on auto in f32"
 	for _, want := range []string{"exit status 3", said} {
@@ -412,8 +412,9 @@ func TestStartGivesUp(t *testing.T) {
 	wit := newWitness(t)
 	t.Run("timeout", func(t *testing.T) {
 		cfg := fakeConfig(t, modeNeverReady)
-		cfg.StartTimeout = 100 * time.Millisecond
-		if _, err := Start(t.Context(), cfg); !errors.Is(err, context.DeadlineExceeded) {
+		ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
+		defer cancel()
+		if _, err := Start(ctx, cfg); !errors.Is(err, context.DeadlineExceeded) {
 			t.Errorf("Start() error = %v, want context.DeadlineExceeded", err)
 		}
 		checkNoGoroutines(t) // the process may have been killed before it came up

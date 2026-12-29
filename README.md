@@ -57,8 +57,8 @@ half-open range of layers. Models: `gpt2` (12 layers), `smollm2` (30), and
 
 All nodes need the same version of shardwave. At temperature 0, the default, the
 last stage picks the token and returns 8 bytes instead of a score for every token
-(201,028 bytes for `gpt2`). An older node cannot do that, and
-`generate` stops with an error that says so. `bench` measures the same way; only
+(201,028 bytes for `gpt2`). A node of another protocol version is refused when it
+connects, with an error that says so. `bench` measures the same way; only
 its warm-up fetches the scores, to compare them.
 
 ### Splitting by memory
@@ -130,7 +130,7 @@ rounding is much coarser, and a recovered text often continues differently.
 |---|---|
 | A Python worker dies | starts it again, after 1 s at first and at most 30 s |
 | A Python worker hangs | kills it after `--stage-timeout` (default 60s) without an answer, then the same |
-| A restarted Python worker hangs while loading | kills it after 60 s without being ready (the first start has 10 minutes), then starts it again |
+| A restarted Python worker hangs while loading | kills it after 60 s without being ready (the first start has no limit, because it may download the weights), then starts it again |
 | A node dies or goes silent | `generate` dials the same address until a node answers there, or goes on at the next one if the stage has [several](#a-second-node-for-a-stage); silence is noticed after 6 s |
 | A peer in `--peers` is lost | `node` dials it again until it answers |
 | A peer found with `--mdns` is lost | the same, but only for as long as it answers on the network |
@@ -193,9 +193,8 @@ bin/shardwave generate --prompt "The capital of France is" \
 
 ## Across two machines
 
-Not run yet: this is step 8 of
-[Sprint 001](docs/sprints/001-p2p-foundation.md). `MAC` and `PC` stand for the
-two LAN addresses.
+Not run yet ([#1](https://github.com/rrambul/shardwave/issues/1)). `MAC` and `PC`
+stand for the two LAN addresses.
 
 On the Mac, run `make windows`. Copy `dist/shardwave.exe` and the `python`
 directory without its `.venv` into one folder on the PC, such as

@@ -46,11 +46,13 @@ func (e *Execute) MarshalBinary() ([]byte, error) {
 	return e.Input.append(b)
 }
 
-// UnmarshalBinary implements encoding.BinaryUnmarshaler. Input aliases b.
+// UnmarshalBinary implements encoding.BinaryUnmarshaler. Input aliases b. If only
+// the stage or the input is malformed, ID is set, so that the peer can be told.
 func (e *Execute) UnmarshalBinary(b []byte) error {
 	if len(b) < executeHeaderSize {
 		return fmt.Errorf("%w: Execute header is truncated", ErrMalformed)
 	}
+	e.ID = binary.BigEndian.Uint64(b)
 	stageLen := int(binary.BigEndian.Uint16(b[29:]))
 	rest := b[executeHeaderSize:]
 	if len(rest) < stageLen {
@@ -60,7 +62,6 @@ func (e *Execute) UnmarshalBinary(b []byte) error {
 	if err != nil {
 		return err
 	}
-	e.ID = binary.BigEndian.Uint64(b)
 	copy(e.Session[:], b[8:24])
 	e.UseCache = b[24]&flagUseCache != 0
 	e.Pos = binary.BigEndian.Uint32(b[25:])
