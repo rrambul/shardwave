@@ -252,6 +252,8 @@ tests that need the Python environment skip without it and say so.
 
 ## Documents
 
+- [Contributing](CONTRIBUTING.md) — how to pick an issue, check a change and open
+  a pull request.
 - [North Star](docs/NORTH_STAR.md) — what we are building, why, the
   architecture, and the roadmap.
 - [Architecture Decision Records](docs/adr/) — contested decisions and when to
