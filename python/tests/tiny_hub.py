@@ -103,19 +103,28 @@ def tiny_model(arch: type[gpt2.Model] | type[llama.Model]) -> gpt2.Model | llama
     return model.eval().requires_grad_(False)
 
 
-def save_model(model: gpt2.Model | llama.Model, config: dict, dir: Path) -> None:
+def save_model(model: gpt2.Model | llama.Model, config: dict, dir: Path, files: int = 1) -> None:
     """Writes the weights and the config as the published repository of the model has them."""
     weights = {
         model.prefix + name: (t.T if name.endswith(model.transposed) else t).contiguous().clone()
         for name, t in model.state_dict().items()
     }
-    save_file(weights, dir / "model.safetensors")
+    if files == 1:
+        save_file(weights, dir / "model.safetensors")
+    else:
+        weight_map = {}
+        for i, names in enumerate(np.array_split(list(weights), files), 1):
+            file = f"model-{i:05}-of-{files:05}.safetensors"
+            save_file({str(name): weights[name] for name in names}, dir / file)
+            weight_map |= {str(name): file for name in names}
+        index = {"metadata": {}, "weight_map": weight_map}
+        (dir / "model.safetensors.index.json").write_text(json.dumps(index))
     (dir / "config.json").write_text(json.dumps(config))
 
 
 def write_hub(root: Path) -> None:
     """Fills root, for use as HF_HUB_CACHE, with every model that a worker can load."""
-    for arch, repo, revision in MODELS.values():
+    for arch, repo, revision, _ in MODELS.values():
         snapshot = root / f"models--{repo.replace('/', '--')}" / "snapshots" / revision
         snapshot.mkdir(parents=True, exist_ok=True)
         save_model(tiny_model(arch), CONFIGS[arch], snapshot)

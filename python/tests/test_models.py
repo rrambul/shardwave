@@ -1,6 +1,7 @@
 """Both models on small random weights. Nothing is downloaded."""
 
 import copy
+import json
 import re
 from pathlib import Path
 
@@ -362,6 +363,83 @@ def test_unknown_weights_are_refused(full, repo):
     for first, last in [(0, SPLIT), (SPLIT, LAYERS)]:
         with pytest.raises(ValueError, match=r"^1 tensors are not supported, such as .*q_norm"):
             load_files("m", arch, repo, first, last, CPU)
+
+
+@pytest.fixture
+def sharded(full, repo, tmp_path):
+    """Returns the fetch function of a model in five files, and the names it was asked for."""
+    save_model(full, CONFIGS[type(full)], tmp_path, files=5)
+    (tmp_path / "model.safetensors").unlink()
+    asked = []
+
+    def fetch(file):
+        asked.append(file)
+        return repo(file)
+
+    return fetch, asked
+
+
+INDEX = "model.safetensors.index.json"
+
+
+def test_several_files_equal_one(full, repo, sharded, tmp_path):
+    arch, (fetch, _) = type(full), sharded
+    whole = load_files("m", arch, fetch, 0, LAYERS, CPU, weights=INDEX)[0]["m/0:4"]
+    for name, weights in full.state_dict().items():
+        assert torch.equal(whole.model.state_dict()[name], weights), name
+    halves = [
+        load_files("m", arch, fetch, first, last, CPU, weights=INDEX)[0][f"m/{first}:{last}"]
+        for first, last in [(0, SPLIT), (SPLIT, LAYERS)]
+    ]
+    save_model(full, CONFIGS[arch], tmp_path)
+    one = load_files("m", arch, repo, 0, LAYERS, CPU)[0]["m/0:4"]
+    want = run([one], PROMPT)
+    # Where weights lie in memory can change the rounding.
+    np.testing.assert_allclose(run([whole], PROMPT), want, rtol=0, atol=1e-5)
+    np.testing.assert_allclose(run(halves, PROMPT), want, rtol=0, atol=1e-5)
+
+
+def test_stage_fetches_only_its_files(full, sharded):
+    arch, (fetch, asked) = type(full), sharded
+    files = json.loads(fetch(INDEX).read_text())["weight_map"]
+    for first, last in [(0, 1), (1, 2), (3, LAYERS)]:
+        asked.clear()
+        stages, _ = load_files("m", arch, fetch, first, last, CPU, weights=INDEX)
+        held = stages[f"m/{first}:{last}"].model.state_dict()
+        got = [file for file in asked if file.endswith(".safetensors")]
+        assert sorted(got) == sorted({files[arch.prefix + name] for name in held})
+        assert len(got) < 5
+
+
+def test_missing_weights_are_named(full, sharded):
+    arch, (fetch, asked) = type(full), sharded
+    path = fetch(INDEX)
+    index = json.loads(path.read_text())
+    gone = next(name for name in index["weight_map"] if ".1." in name)
+    del index["weight_map"][gone]
+    path.write_text(json.dumps(index))
+    asked.clear()
+    with pytest.raises(ValueError, match=rf"^1 tensors are missing in .*{re.escape(gone)}$"):
+        load_files("m", arch, fetch, 0, SPLIT, CPU, weights=INDEX)
+    assert asked == ["config.json", INDEX]  # before it downloads any weights
+
+
+def test_unknown_weights_that_the_index_omits_are_refused(full, sharded):
+    arch, (fetch, _) = type(full), sharded
+    path = fetch("model-00005-of-00005.safetensors")
+    save_file(load_file(path) | {f"{arch.prefix}x.3.q_norm.weight": torch.ones(1)}, path)
+    with pytest.raises(ValueError, match=r"^1 tensors are not supported, such as .*q_norm"):
+        load_files("m", arch, fetch, 0, LAYERS, CPU, weights=INDEX)
+
+
+def test_load_uses_the_weights_of_the_model(full, sharded, monkeypatch):
+    fetch, asked = sharded
+    monkeypatch.setitem(MODELS, "m", (type(full), "owner/m", "commit", INDEX))
+    monkeypatch.setattr(
+        "shardwave_worker.load.hf_hub_download", lambda _repo, file, revision: fetch(file)
+    )
+    load("m", 0, 1, CPU)
+    assert INDEX in asked
 
 
 def test_stage_holds_only_its_layers(full, repo):
