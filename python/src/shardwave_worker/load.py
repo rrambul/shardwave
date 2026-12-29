@@ -1,7 +1,8 @@
 """Loads the stages that a worker serves."""
 
 import json
-from collections.abc import Callable
+from collections import defaultdict
+from collections.abc import Callable, Iterable
 from pathlib import Path
 
 import numpy as np
@@ -13,17 +14,20 @@ from tokenizers import Tokenizer
 from . import gpt2, llama
 from .stages import LayerStage, Matmul, Stage, Text
 
-# Architecture, repository and commit of each model.
+# Architecture, repository, commit and weights of each model. The weights are one
+# file, or the .index.json of several, which says which tensor is in which file.
 MODELS = {
     "gpt2": (
         gpt2.Model,
         "openai-community/gpt2",
         "607a30d783dfa663caf39e06633721c8d4cfcd7e",
+        "model.safetensors",
     ),
     "smollm2": (
         llama.Model,
         "HuggingFaceTB/SmolLM2-135M",
         "93efa2f097d58c2a74874c7e644dbc9b0cee75a2",
+        "model.safetensors",
     ),
 }
 
@@ -70,12 +74,12 @@ def load(
     if name not in MODELS:
         raise ValueError(f"unknown model {name!r}, want matmul, {' or '.join(MODELS)}")
 
-    arch, repo, revision = MODELS[name]
+    arch, repo, revision, weights = MODELS[name]
 
     def fetch(file: str) -> Path:
         return Path(hf_hub_download(repo, file, revision=revision))
 
-    return load_files(name, arch, fetch, first, last, device, dtype)
+    return load_files(name, arch, fetch, first, last, device, dtype, weights)
 
 
 def load_files(
@@ -86,6 +90,7 @@ def load_files(
     last: int,
     device: torch.device,
     dtype: torch.dtype = torch.float32,
+    weights: str = "model.safetensors",
 ) -> tuple[dict[str, Stage], Callable[[bytes], None]]:
     """Builds the stages of a language model from the files that fetch returns."""
     raw = json.loads(fetch("config.json").read_text())
@@ -93,9 +98,7 @@ def load_files(
     if not 0 <= first < last <= cfg.layers:
         raise ValueError(f"layers {first}:{last} are not within 0:{cfg.layers}")
 
-    layers = LayerStage(
-        load_model(arch, cfg, fetch("model.safetensors"), first, last, device, dtype), device
-    )
+    layers = LayerStage(load_model(arch, cfg, fetch, weights, first, last, device, dtype), device)
     name = f"{name}/{first}:{last}"
     stages: dict[str, Stage] = {
         name: layers,
@@ -113,16 +116,25 @@ def load_files(
     return stages, layers.release
 
 
+def files_by_tensor(fetch: Callable[[str], Path], weights: str) -> dict[str, str]:
+    """Returns the name of the file that holds each tensor."""
+    if weights.endswith(".index.json"):
+        return json.loads(fetch(weights).read_text())["weight_map"]
+    with safe_open(fetch(weights), framework="pt") as f:
+        return dict.fromkeys(f.keys(), weights)
+
+
 def load_model(
     arch: type[gpt2.Model] | type[llama.Model],
     cfg: gpt2.Config | llama.Config,
-    weights: Path,
+    fetch: Callable[[str], Path],
+    weights: str,
     first: int,
     last: int,
     device: torch.device,
     dtype: torch.dtype,
 ) -> gpt2.Model | llama.Model:
-    """Reads only the tensors that layers [first, last) need, as dtype.
+    """Fetches and reads only what layers [first, last) need, as dtype.
 
     A tensor that the whole model has no place for is an error: without it, a
     variant of the architecture would load and give wrong scores.
@@ -130,15 +142,29 @@ def load_model(
     with torch.device("meta"):
         model = arch(cfg, first, last)
         known = {arch.prefix + name for name in arch(cfg, 0, cfg.layers).state_dict()}
-    state = {}
-    with safe_open(weights, framework="pt") as f:
-        unknown = sorted(n for n in set(f.keys()) - known if not n.endswith(arch.ignored))
+
+    def check(names: Iterable[str]) -> None:
+        unknown = sorted(n for n in set(names) - known if not n.endswith(arch.ignored))
         if unknown:
             raise ValueError(f"{len(unknown)} tensors are not supported, such as {unknown[0]}")
-        for name in model.state_dict():
-            t = f.get_tensor(arch.prefix + name)
-            if name.endswith(arch.transposed):
-                t = t.T
-            state[name] = t.to(device, dtype).contiguous()
+
+    files = files_by_tensor(fetch, weights)
+    check(files)
+    missing = sorted({arch.prefix + name for name in model.state_dict()} - files.keys())
+    if missing:
+        raise ValueError(f"{len(missing)} tensors are missing in {weights}, such as {missing[0]}")
+
+    names = defaultdict(list)
+    for name in model.state_dict():
+        names[files[arch.prefix + name]].append(name)
+    state = {}
+    for file in names:
+        with safe_open(fetch(file), framework="pt") as f:
+            check(f.keys())  # the list may not name everything in the file
+            for name in names[file]:
+                t = f.get_tensor(arch.prefix + name)
+                if name.endswith(arch.transposed):
+                    t = t.T
+                state[name] = t.to(device, dtype).contiguous()
     model.load_state_dict(state, assign=True)
     return model.eval().requires_grad_(False)
