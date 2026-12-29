@@ -1,6 +1,8 @@
 package pipeline
 
 import (
+	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -26,6 +28,7 @@ const eosToken = 256
 type fakeModel struct {
 	script string
 	split  int // first layer of the final stage
+	hidden int // default: 4
 	hook   func(ctx context.Context, req executor.Request) (*protocol.Tensor, error)
 
 	mu        sync.Mutex
@@ -94,7 +97,8 @@ func (m *fakeModel) layers(req executor.Request) (executor.Response, error) {
 		if _, err := req.Input.Int64s(); err != nil {
 			return executor.Response{}, err
 		}
-		return executor.Response{Output: protocol.NewF32(make([]float32, 4*seq), 1, seq, 4), Compute: time.Nanosecond}, nil
+		hidden := cmp.Or(m.hidden, 4)
+		return executor.Response{Output: protocol.NewF32(make([]float32, hidden*seq), 1, seq, hidden), Compute: time.Nanosecond}, nil
 	}
 	next := eosToken
 	if done := req.Pos + seq - m.promptLen; done >= 0 && done < len(m.script) {
@@ -351,31 +355,71 @@ func TestOptionsValidate(t *testing.T) {
 
 func TestLongPrefillIsSplit(t *testing.T) {
 	prompt := strings.Repeat("a", 2*maxPassTokens+5)
-	for _, useCache := range []bool{true, false} {
-		t.Run(fmt.Sprintf("cache %v", useCache), func(t *testing.T) {
+	tests := []struct {
+		name     string
+		hidden   int
+		useCache bool
+		want     []int // tokens of each pass
+	}{
+		{"small model", 4, true, []int{250, 1024, 779, 1}},
+		{"last size with the longest passes", 4095, true, []int{250, 1024, 779, 1}},
+		{"hidden 4096", 4096, true, []int{250, 1023, 780, 1}},
+		{"hidden 16384", 16384, true, []int{250, 255, 255, 255, 255, 255, 255, 255, 18, 1}},
+		{"no cache", 4, false, []int{len(prompt), len(prompt) + 1}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
 			var sizes []int
-			m := &fakeModel{script: "xy", hook: func(_ context.Context, req executor.Request) (*protocol.Tensor, error) {
+			m := &fakeModel{script: "xy", hidden: tt.hidden, hook: func(_ context.Context, req executor.Request) (*protocol.Tensor, error) {
 				if req.Stage == "org/m/2:3/next" {
 					sizes = append(sizes, req.Input.Shape[1])
+					// The largest message: a frame in the payload of another.
+					b, err := (&protocol.Execute{Stage: string(req.Stage), Input: req.Input}).MarshalBinary()
+					if err != nil {
+						return nil, err
+					}
+					var buf bytes.Buffer
+					if err := protocol.WriteFrame(&buf, protocol.Frame{Type: protocol.MsgExecute, Payload: b}); err != nil {
+						return nil, err
+					}
+					if buf.Len() > protocol.MaxPayloadSize {
+						t.Errorf("message of %d bytes for %d tokens", buf.Len(), req.Input.Shape[1])
+					}
 				}
 				return nil, nil
 			}}
-			res, err := newPipeline(t, m).Generate(t.Context(), prompt, Options{MaxTokens: 2, UseCache: useCache}, nil)
+			res, err := newPipeline(t, m).Generate(t.Context(), prompt, Options{MaxTokens: 2, UseCache: tt.useCache}, nil)
 			if err != nil || res.Text != "xy" {
 				t.Fatalf("Generate() = %q, %v, want xy", res.Text, err)
 			}
-			want := map[bool][]int{
-				true:  {maxPassTokens, maxPassTokens, 5, 1},
-				false: {len(prompt), len(prompt) + 1},
-			}[useCache]
-			if !slices.Equal(sizes, want) {
-				t.Errorf("passes of %v tokens, want %v", sizes, want)
+			if !slices.Equal(sizes, tt.want) {
+				t.Errorf("passes of %v tokens, want %v", sizes, tt.want)
 			}
 			step := res.Steps[0]
 			if got := step.Stages[0].BytesIn; step.Tokens != len(prompt) || got != 8*len(prompt) {
 				t.Errorf("prefill of %d tokens and %d bytes, want %d and %d", step.Tokens, got, len(prompt), 8*len(prompt))
 			}
 		})
+	}
+}
+
+func TestPassTokens(t *testing.T) {
+	two := &Pipeline{stages: make([]Stage, 2)}
+	tests := []struct {
+		name   string
+		p      *Pipeline
+		hidden int
+		want   int
+	}{
+		{"one stage", &Pipeline{stages: make([]Stage, 1)}, 0, maxPassTokens},
+		{"hidden size not known", two, 0, firstPassTokens},
+		{"small", two, 768, maxPassTokens},
+		{"one token does not fit", two, protocol.MaxPayloadSize, 1},
+	}
+	for _, tt := range tests {
+		if got := (&generation{p: tt.p, hidden: tt.hidden}).passTokens(); got != tt.want {
+			t.Errorf("%s: passTokens() = %d, want %d", tt.name, got, tt.want)
+		}
 	}
 }
 

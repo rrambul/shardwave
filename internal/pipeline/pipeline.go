@@ -20,9 +20,12 @@ import (
 const (
 	releaseTimeout = 5 * time.Second
 
-	// maxPassTokens splits a long prefill, so that its activations fit in a
-	// frame for hidden sizes below 4096. Only a cache makes that possible.
-	maxPassTokens = 1024
+	// A long prefill is split, so that its activations fit in a frame. Only a
+	// cache makes that possible. The first part shows the hidden size; it fits
+	// for hidden sizes up to 16384.
+	firstPassTokens = 250
+	maxPassTokens   = 1024
+	maxActivations  = protocol.MaxPayloadSize - 1024 // leaves room for the headers
 )
 
 // Stage is a range of layers, such as "gpt2/0:6", and where it runs.
@@ -269,11 +272,15 @@ func (p *Pipeline) Generate(ctx context.Context, prompt string, opts Options, on
 func (g *generation) forward(ctx context.Context, seq []int64) (protocol.Tensor, []StageStats, error) {
 	stats := make([]StageStats, len(g.p.stages))
 	pos := g.cached
-	for g.opts.UseCache && len(seq)-pos > maxPassTokens {
-		if _, err := g.pass(ctx, pos, seq[pos:pos+maxPassTokens], stats); err != nil {
+	for g.opts.UseCache {
+		n := g.passTokens()
+		if len(seq)-pos <= n {
+			break
+		}
+		if _, err := g.pass(ctx, pos, seq[pos:pos+n], stats); err != nil {
 			return protocol.Tensor{}, nil, err
 		}
-		pos += maxPassTokens
+		pos += n
 	}
 	x, err := g.pass(ctx, pos, seq[pos:], stats)
 	if err != nil {
@@ -283,6 +290,17 @@ func (g *generation) forward(ctx context.Context, seq []int64) (protocol.Tensor,
 		g.cached = len(seq)
 	}
 	return x, stats, nil
+}
+
+// passTokens returns how many tokens one pass may have.
+func (g *generation) passTokens() int {
+	switch {
+	case len(g.p.stages) == 1: // no activations leave the stage
+		return maxPassTokens
+	case g.hidden == 0:
+		return firstPassTokens
+	}
+	return max(1, min(maxPassTokens, maxActivations/(4*g.hidden)))
 }
 
 // stageID returns the name to call stage i by.
@@ -336,6 +354,7 @@ func (g *generation) pass(ctx context.Context, pos int, input []int64, stats []S
 			if x.DType != protocol.F32 || len(x.Shape) != 3 || x.Shape[0] != 1 || x.Shape[1] != len(input) {
 				return protocol.Tensor{}, fmt.Errorf("pipeline: stage %q returned dtype %v of shape %v, want F32 [1 %d hidden]", s.ID, x.DType, x.Shape, len(input))
 			}
+			g.hidden = x.Shape[2]
 		}
 	}
 	return x, nil
