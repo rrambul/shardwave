@@ -12,7 +12,8 @@ next.
 
 **Status:** GPT-2 124M and SmolLM2-135M run split across nodes, with and
 without a KV cache, and produce the same greedy text as the unsplit model. This
-has been run and [measured](#documents) between processes on one Mac. Still to be
+has been run and [measured](#documents) between processes on one Mac.
+SmolLM-1.7B runs split there too, with a KV cache in `bf16`. Still to be
 done: the run [across two machines](#across-two-machines), and with it the
 numbers for a real network and a pulled cable.
 
@@ -52,8 +53,13 @@ bin/shardwave generate --stages gpt2/0:6@local,gpt2/6:12@127.0.0.1:7001 \
   memory and prints the `--serve` and `--stages` values to copy.
 
 `shardwave <command> -h` lists the flags. A stage is `model/first:end`, a
-half-open range of layers. Models: `gpt2` (12 layers), `smollm2` (30), and
-`matmul` (test function, any one layer such as `matmul/0:1`; only for `node`).
+half-open range of layers. Models: `gpt2` (12 layers), `smollm2` (30),
+`smollm-1.7b` (24), and `matmul` (test function, any one layer such as
+`matmul/0:1`; only for `node`).
+
+`smollm-1.7b` is the largest: 6.8 GB of downloads in two files, and as much
+memory in `f32`. A node fetches only the files that hold its layers, and
+[`--dtype bf16`](#half-the-memory) halves the memory.
 
 All nodes need the same version of shardwave. At temperature 0, the default, the
 last stage picks the token and returns 8 bytes instead of a score for every token
