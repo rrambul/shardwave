@@ -16,7 +16,7 @@ from tokenizers.models import WordLevel
 from tokenizers.pre_tokenizers import Whitespace
 from wire import request
 
-from shardwave_worker import gpt2, llama
+from shardwave_worker import attention, gpt2, llama
 from shardwave_worker.load import DTYPES, MODELS, load, load_files, pick_device
 from shardwave_worker.protocol import ErrorCode, RequestError
 from shardwave_worker.stages import MAX_SESSIONS, LayerStage, Matmul
@@ -133,14 +133,29 @@ def test_cache_position_must_match(full):
     stage(request("", PROMPT[:, :1], pos=2))
 
 
+def test_cache_grows_in_place(full, monkeypatch):
+    monkeypatch.setattr(attention, "ROOM", 2)
+    stage = part(full, 0, LAYERS)
+    buffers = []
+    for pos, n in [(0, 3), (3, 1), (4, 1), (5, 1), (6, 1), (7, 1)]:
+        got = run([stage], PROMPT[:, pos : pos + n], pos=pos)
+        want = run([stage], PROMPT[:, : pos + n])
+        np.testing.assert_allclose(got, want, rtol=1e-5, atol=1e-5)
+        buffers.append(stage.sessions[b"s" * 16][0].k)
+    assert [b.shape[2] for b in buffers] == [3, 6, 6, 6, 9, 9]
+    assert buffers[1].data_ptr() == buffers[3].data_ptr()
+
+
 def test_failed_pass_keeps_the_session(full):
     stage = part(full, 0, LAYERS)
-    stage(request("", PROMPT, pos=0))
+    stage(request("", PROMPT[:, :6], pos=0))
+    stage(request("", PROMPT[:, 6:7], pos=6))
     hook = stage.model.register_forward_hook(lambda *_: 1 / 0)
     with pytest.raises(ZeroDivisionError):
-        stage(request("", PROMPT[:, :1], pos=8))
+        stage(request("", PROMPT[:, :1], pos=7))  # has written another token to the cache
     hook.remove()
-    stage(request("", PROMPT[:, :1], pos=8))
+    got = run([stage], PROMPT[:, 7:], pos=7)
+    np.testing.assert_allclose(got, run([stage], PROMPT), rtol=1e-5, atol=1e-5)
 
 
 def test_release_and_uncached_requests_keep_nothing(full):
@@ -322,7 +337,8 @@ def test_bf16_stages_split_like_f32(full, repo, monkeypatch):
     np.testing.assert_allclose(want, run([part(full, 0, LAYERS)], PROMPT), rtol=0, atol=0.2)
     for stage in (whole, *halves):
         assert {t.dtype for t in stage.model.state_dict().values()} == {torch.bfloat16}
-        assert {t.dtype for kv in stage.sessions[b"s" * 16] for t in kv} == {torch.bfloat16}
+        cache = stage.sessions[b"s" * 16]
+        assert {t.dtype for kv in cache for t in (kv.k, kv.v)} == {torch.bfloat16}
 
 
 def test_rotation_is_rounded_once():

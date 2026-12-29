@@ -118,7 +118,7 @@ class LayerStage:
         if req.pos == 0:
             return None
         past = self.sessions.get(req.session)
-        cached = past[0][0].shape[2] if past else 0
+        cached = past[0].tokens if past else 0
         if cached != req.pos:
             raise RequestError(
                 f"position is {req.pos}, the session has {cached} cached tokens",
