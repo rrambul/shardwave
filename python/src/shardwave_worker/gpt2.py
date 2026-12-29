@@ -88,6 +88,7 @@ class Model(nn.Module):
     prefix = ""
     # OpenAI's checkpoint stores these as [in, out]; nn.Linear wants [out, in].
     transposed = ("c_attn.weight", "c_proj.weight", "c_fc.weight")
+    ignored = (".attn.bias",)  # the causal mask, which the checkpoint has too
 
     def __init__(self, cfg: Config, first: int, last: int):
         super().__init__()

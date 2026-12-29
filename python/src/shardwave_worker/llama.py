@@ -28,6 +28,8 @@ class Config:
         """Reads the Hugging Face config.json."""
         if c.get("rope_scaling"):
             raise ValueError(f"rope_scaling is not supported: {c['rope_scaling']}")
+        if c.get("hidden_act", "silu") != "silu":
+            raise ValueError(f"hidden_act is not supported: {c['hidden_act']}")
         return cls(
             vocab=c["vocab_size"],
             context=c["max_position_embeddings"],
@@ -116,6 +118,7 @@ class Model(nn.Module):
     Config = Config
     prefix = "model."
     transposed = ()
+    ignored = ()
 
     def __init__(self, cfg: Config, first: int, last: int):
         super().__init__()

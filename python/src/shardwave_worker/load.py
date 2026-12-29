@@ -122,11 +122,19 @@ def load_model(
     device: torch.device,
     dtype: torch.dtype,
 ) -> gpt2.Model | llama.Model:
-    """Reads only the tensors that layers [first, last) need, as dtype."""
+    """Reads only the tensors that layers [first, last) need, as dtype.
+
+    A tensor that the whole model has no place for is an error: without it, a
+    variant of the architecture would load and give wrong scores.
+    """
     with torch.device("meta"):
         model = arch(cfg, first, last)
+        known = {arch.prefix + name for name in arch(cfg, 0, cfg.layers).state_dict()}
     state = {}
     with safe_open(weights, framework="pt") as f:
+        unknown = sorted(n for n in set(f.keys()) - known if not n.endswith(arch.ignored))
+        if unknown:
+            raise ValueError(f"{len(unknown)} tensors are not supported, such as {unknown[0]}")
         for name in model.state_dict():
             t = f.get_tensor(arch.prefix + name)
             if name.endswith(arch.transposed):
