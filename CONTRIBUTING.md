@@ -1,8 +1,8 @@
 # Contributing
 
-Shardwave is a learning project, and help is welcome. Read the
-[North Star](docs/NORTH_STAR.md) first: it says what the project is for and what
-it leaves out.
+Shardwave is an open-source project at an early stage, and help is welcome. Read
+the [North Star](docs/NORTH_STAR.md) first: it says what the project is for and
+what it leaves out.
 
 ## Pick an issue
 

@@ -1,10 +1,10 @@
 # Shardwave — notes for Claude
 
-Shardwave is a learning project: an open-source P2P system for running one
-large model across several machines. Renan is learning Go and distributed
-systems by building it. That is the goal, not a product. Source of truth is
-`docs/NORTH_STAR.md`; decisions are in `docs/adr/`; the current plan is in
-`docs/sprints/`.
+Shardwave is an open-source P2P system for running one large model across
+several machines. It is early and experimental, and has outside contributors.
+Renan maintains it and is learning Go and distributed systems by building it.
+Source of truth is `docs/NORTH_STAR.md`; decisions are in `docs/adr/`; the
+current plan is in `docs/sprints/`.
 
 ## How we work
 
