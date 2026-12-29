@@ -29,6 +29,12 @@ MODELS = {
         "93efa2f097d58c2a74874c7e644dbc9b0cee75a2",
         "model.safetensors",
     ),
+    "smollm-1.7b": (
+        llama.Model,
+        "HuggingFaceTB/SmolLM-1.7B",
+        "d7449ff7241c863f3e8accc475155f0f97afa011",
+        "model.safetensors.index.json",
+    ),
 }
 
 # The type of the parameters and the KV cache, by its name on the command line.

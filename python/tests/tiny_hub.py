@@ -3,7 +3,7 @@
 uv run --project python python python/tests/tiny_hub.py DIR
 
 A worker started with HF_HUB_CACHE=DIR and HF_HUB_OFFLINE=1 then loads them as
-gpt2 and smollm2, each with 4 layers and a context of 2048 tokens.
+the models of the same names, each with 4 layers and a context of 2048 tokens.
 """
 
 import json
@@ -124,10 +124,11 @@ def save_model(model: gpt2.Model | llama.Model, config: dict, dir: Path, files: 
 
 def write_hub(root: Path) -> None:
     """Fills root, for use as HF_HUB_CACHE, with every model that a worker can load."""
-    for arch, repo, revision, _ in MODELS.values():
+    for arch, repo, revision, weights in MODELS.values():
         snapshot = root / f"models--{repo.replace('/', '--')}" / "snapshots" / revision
         snapshot.mkdir(parents=True, exist_ok=True)
-        save_model(tiny_model(arch), CONFIGS[arch], snapshot)
+        files = 3 if weights.endswith(".index.json") else 1
+        save_model(tiny_model(arch), CONFIGS[arch], snapshot, files)
         (snapshot / "tokenizer.json").write_text(json.dumps(tokenizer()), encoding="utf-8")
 
 
