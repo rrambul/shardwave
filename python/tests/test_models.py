@@ -47,6 +47,7 @@ CONFIGS = {
         "intermediate_size": 40,
         "rms_norm_eps": 1e-5,
         "rope_theta": 10000,
+        "tie_word_embeddings": True,
         "eos_token_id": 31,
     },
 }
@@ -86,6 +87,7 @@ REFERENCE = {
     gpt2.Model: [4.91862, -4.3023, -6.29626, -0.09754, 5.02747, 0.79918, -5.815, 5.1662],
     llama.Model: [0.61411, -2.4894, -0.49073, -0.82052, -3.8962, -2.76132, 3.25085, 4.90791],
 }
+UNTIED_REFERENCE = [0.6054, 0.803, -0.78774, 1.30245, -5.34371, -0.0873, 1.0946, -0.01568]
 
 
 def test_scores_equal_the_reference(arch):
@@ -93,6 +95,44 @@ def test_scores_equal_the_reference(arch):
     scores = run([stage], np.array([[3, 250, 301, 199, 370, 257, 222, 310]]))[0]
     got = scores[tiny_hub.FIRST_SYLLABLE :][:8]
     np.testing.assert_allclose(got, REFERENCE[arch], rtol=0, atol=1e-4)
+
+
+def untied_model():
+    """Returns the tiny Llama model with an output layer of its own."""
+    config = tiny_hub.CONFIGS[llama.Model] | {"tie_word_embeddings": False}
+    cfg = llama.Config.from_json(config)
+    head = np.random.default_rng(1).random((cfg.vocab, cfg.hidden), np.float32) - 0.5
+    weights = tiny_hub.tiny_model(llama.Model).state_dict()
+    model = llama.Model(cfg, 0, cfg.layers)
+    model.load_state_dict(weights | {"lm_head.weight": torch.from_numpy(head)})
+    return model.eval().requires_grad_(False), config
+
+
+def test_untied_output_layer(tmp_path):
+    model, config = untied_model()
+    save_model(model, config, tmp_path)
+    stored = load_file(tmp_path / "model.safetensors")
+    assert {"lm_head.weight", "model.embed_tokens.weight"} <= stored.keys()  # as published
+    (tmp_path / "tokenizer.json").write_text(json.dumps(tiny_hub.tokenizer()), encoding="utf-8")
+    halves = [
+        load_files("m", llama.Model, tmp_path.joinpath, first, last, CPU)[0][f"m/{first}:{last}"]
+        for first, last in [(0, SPLIT), (SPLIT, LAYERS)]
+    ]
+    held = [stage.model.state_dict().keys() for stage in halves]
+    assert [("embed_tokens.weight" in h, "lm_head.weight" in h) for h in held] == [
+        (True, False),
+        (False, True),
+    ]
+    tokens = np.array([[3, 250, 301, 199, 370, 257, 222, 310]])
+    got = run(halves, tokens)
+    np.testing.assert_allclose(got, run([LayerStage(model, CPU)], tokens), rtol=0, atol=1e-5)
+    first_syllables = got[0][tiny_hub.FIRST_SYLLABLE :][:8]
+    np.testing.assert_allclose(first_syllables, UNTIED_REFERENCE, rtol=0, atol=1e-4)
+
+
+def test_embedding_is_untied_by_default():
+    config = {k: v for k, v in CONFIGS[llama.Model].items() if k != "tie_word_embeddings"}
+    assert not llama.Config.from_json(config).tied
 
 
 def test_two_stages_equal_one(full):
@@ -375,7 +415,7 @@ def test_unknown_weights_are_refused(full, repo):
     load_files("m", arch, repo, 0, LAYERS, CPU)
 
     # Also when the tensor belongs to a layer of another stage.
-    save_file(weights | {f"{arch.prefix}x.{LAYERS - 1}.q_norm.weight": torch.ones(1)}, path)
+    save_file(weights | {arch.stored_name(f"x.{LAYERS - 1}.q_norm.weight"): torch.ones(1)}, path)
     for first, last in [(0, SPLIT), (SPLIT, LAYERS)]:
         with pytest.raises(ValueError, match=r"^1 tensors are not supported, such as .*q_norm"):
             load_files("m", arch, repo, first, last, CPU)
@@ -423,7 +463,7 @@ def test_stage_fetches_only_its_files(full, sharded):
         stages, _ = load_files("m", arch, fetch, first, last, CPU, weights=INDEX)
         held = stages[f"m/{first}:{last}"].model.state_dict()
         got = [file for file in asked if file.endswith(".safetensors")]
-        assert sorted(got) == sorted({files[arch.prefix + name] for name in held})
+        assert sorted(got) == sorted({files[arch.stored_name(name)] for name in held})
         assert len(got) < 5
 
 
@@ -443,7 +483,7 @@ def test_missing_weights_are_named(full, sharded):
 def test_unknown_weights_that_the_index_omits_are_refused(full, sharded):
     arch, (fetch, _) = type(full), sharded
     path = fetch("model-00005-of-00005.safetensors")
-    save_file(load_file(path) | {f"{arch.prefix}x.3.q_norm.weight": torch.ones(1)}, path)
+    save_file(load_file(path) | {arch.stored_name("x.3.q_norm.weight"): torch.ones(1)}, path)
     with pytest.raises(ValueError, match=r"^1 tensors are not supported, such as .*q_norm"):
         load_files("m", arch, fetch, 0, LAYERS, CPU, weights=INDEX)
 

@@ -46,6 +46,7 @@ CONFIGS = {
         "intermediate_size": 96,
         "rms_norm_eps": 1e-5,
         "rope_theta": 10000,
+        "tie_word_embeddings": True,
         "eos_token_id": 0,
     },
 }
@@ -106,7 +107,9 @@ def tiny_model(arch: type[gpt2.Model] | type[llama.Model]) -> gpt2.Model | llama
 def save_model(model: gpt2.Model | llama.Model, config: dict, dir: Path, files: int = 1) -> None:
     """Writes the weights and the config as the published repository of the model has them."""
     weights = {
-        model.prefix + name: (t.T if name.endswith(model.transposed) else t).contiguous().clone()
+        model.stored_name(name): (t.T if name.endswith(model.transposed) else t)
+        .contiguous()
+        .clone()
         for name, t in model.state_dict().items()
     }
     if files == 1:
