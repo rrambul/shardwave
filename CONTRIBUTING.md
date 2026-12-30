@@ -34,9 +34,10 @@ Run every command from the root of the repository.
 - `make check` downloads the right version of the linter by itself.
 - Go tests that start the real worker skip without the Python environment. CI runs
   them.
-- On Windows without `make`, run `go vet ./...` and `go test ./...`. CI runs the
-  linter and the coverage check on Linux. The Python worker has not been tried on
-  Windows yet ([#2](https://github.com/rrambul/shardwave/issues/2)).
+- On Windows without `make`, run `go vet ./...` and `go test ./...`, and for the
+  worker `uv run --project python python -m pytest python/tests`. CI runs the
+  linter and the coverage check. The worker has not been tried with an NVIDIA GPU
+  yet ([#2](https://github.com/rrambul/shardwave/issues/2)).
 
 ## Write it
 
