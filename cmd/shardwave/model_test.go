@@ -97,12 +97,12 @@ func TestWorkerThatCannotLoad(t *testing.T) {
 		{"bench", "--prompt", "x", "--stages", "m/0:4@local"},
 	} {
 		var log logBuffer
-		args = append(args, "--dtype", "bf16")
+		args = append(args, "--dtype", "bf16", "--device", "cpu")
 		if got := run(t.Context(), args, io.Discard, &log); got != 1 {
 			t.Errorf("run(%q) = %d, want 1", args, got)
 		}
-		if got := log.String(); !strings.Contains(got, "no such layers in bf16") || strings.Contains(got, "retry") {
-			t.Errorf("run(%q) logged %q, want the reason and no retry", args, got)
+		if got := log.String(); !strings.Contains(got, "no such layers in bf16 on cpu") || strings.Contains(got, "retry") {
+			t.Errorf("run(%q) logged %q, want the dtype, device, and no retry", args, got)
 		}
 	}
 }
