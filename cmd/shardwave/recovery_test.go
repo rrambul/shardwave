@@ -16,6 +16,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 )
 
 // These tests run the real binary with real Python workers on tiny models, and
@@ -113,6 +114,7 @@ type command struct {
 	cmd            *exec.Cmd
 	stdout, stderr logBuffer
 	exited         chan struct{}
+	descendants    descendants
 }
 
 // start runs shardwave until the test ends, and then checks that it stops when
@@ -131,10 +133,7 @@ func start(t *testing.T, args ...string) *command {
 	c.cmd.Dir = repoRoot // where the python project is found
 	c.cmd.Env = append(os.Environ(), append(workerEnv(t), "GORACE="+noExitDelay)...)
 	c.cmd.Stdout, c.cmd.Stderr = &c.stdout, &c.stderr
-	awaitAllGone := trackDescendants(t, c.cmd)
-	if err := c.cmd.Start(); err != nil {
-		t.Fatal(err)
-	}
+	c.descendants = startTracked(t, c.cmd)
 	go func() {
 		defer close(c.exited)
 		_ = c.cmd.Wait() // the outcome is in ProcessState
@@ -146,7 +145,7 @@ func start(t *testing.T, args ...string) *command {
 			interrupt(t, c)
 		}
 		c.awaitExit(t)
-		awaitAllGone()
+		c.descendants.awaitAllGone(t)
 		if t.Failed() {
 			t.Logf("shardwave %q (%s) printed %q and logged:\n%s", args, c.cmd.ProcessState, &c.stdout, &c.stderr)
 		}
@@ -180,6 +179,18 @@ func (c *command) kill(t *testing.T) {
 		t.Fatal(err)
 	}
 	c.awaitExit(t)
+}
+
+// killProcess is kill, for a process that the test did not start itself.
+func killProcess(t *testing.T, pid int) {
+	t.Helper()
+	p, err := os.FindProcess(pid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := p.Kill(); err != nil {
+		t.Fatalf("kill %d: %v", pid, err)
+	}
 }
 
 var nextPort atomic.Uint32
@@ -436,4 +447,128 @@ func TestNodesFindEachOtherAgain(t *testing.T) {
 	other.awaitLog(t, "peer is unreachable")
 	startServing(t, addr, "--key", key).awaitLog(t, "peer connected")
 	other.awaitLog(t, "peer is reachable again")
+}
+
+func TestGenerationSurvives(t *testing.T) {
+	requireWorker(t)
+	short := []string{"--stage-timeout", "2s"}
+	tests := []struct {
+		name  string
+		s     split
+		hit   func(*testing.T, *split)
+		logs  string // by the generation
+		nodes string // by the last node
+	}{
+		{
+			name: "dead worker of the node",
+			hit: func(t *testing.T, s *split) {
+				t.Helper()
+				killProcess(t, s.node.worker(t))
+			},
+			logs: "stage is down", nodes: "worker restarted",
+		},
+		{
+			name: "dead worker of its own",
+			s:    split{model: "smollm2"},
+			hit: func(t *testing.T, s *split) {
+				t.Helper()
+				killProcess(t, s.gen.worker(t))
+			},
+			logs: "worker restarted",
+		},
+		{
+			name: "hung worker of the node",
+			s:    split{nodeArgs: short},
+			hit: func(t *testing.T, s *split) {
+				t.Helper()
+				suspend(t, s.node.worker(t))
+			},
+			logs: "stage is down: python: worker exited: no answer within 2s", nodes: "worker restarted",
+		},
+		{
+			name: "hung worker of its own",
+			s:    split{genArgs: short},
+			hit: func(t *testing.T, s *split) {
+				t.Helper()
+				suspend(t, s.gen.worker(t))
+			},
+			logs: "no answer within 2s",
+		},
+		{
+			name: "slow worker of a patient node",
+			s:    split{genArgs: []string{"--stage-timeout", "1s"}},
+			hit: func(t *testing.T, s *split) {
+				t.Helper()
+				pid := s.node.worker(t)
+				suspend(t, pid)
+				s.gen.awaitLog(t, "retrying")
+				resume(t, pid)
+			},
+			logs: "stage did not answer in time: limit 2s",
+		},
+		{
+			name: "silent node that is replaced",
+			hit: func(t *testing.T, s *split) {
+				t.Helper()
+				suspend(t, s.node.cmd.Process.Pid)
+				s.gen.awaitLog(t, "retrying")
+				s.node.kill(t)
+				s.startNode(t)
+			},
+			logs: "peer silent", nodes: "peer connected",
+		},
+		{
+			name: "silent node that comes back",
+			hit: func(t *testing.T, s *split) {
+				t.Helper()
+				pid := s.node.cmd.Process.Pid
+				suspend(t, pid)
+				s.gen.awaitLog(t, "retrying")
+				resume(t, pid)
+			},
+			logs: "peer silent", nodes: "peer connected",
+		},
+		{
+			name: "everything lost at once",
+			s:    split{model: "smollm2", textArgs: []string{"--temperature", "1", "--seed", "1"}},
+			hit: func(t *testing.T, s *split) {
+				t.Helper()
+				killProcess(t, s.gen.worker(t))
+				s.node.kill(t)
+				s.startNode(t)
+			},
+			logs: "worker restarted", nodes: "peer connected",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			s := &tt.s
+			s.run(t)
+			tt.hit(t, s)
+			s.checkRecovered(t)
+			if got := s.gen.stderr.String(); !strings.Contains(got, tt.logs) {
+				t.Errorf("generate logged nothing about %q", tt.logs)
+			}
+			s.node.awaitLog(t, tt.nodes)
+		})
+	}
+}
+
+func TestInterruptDuringRecovery(t *testing.T) {
+	requireWorker(t)
+	t.Parallel()
+	s := &split{}
+	s.run(t)
+	s.node.kill(t)
+	s.gen.awaitLog(t, "retrying")
+	interrupted := time.Now()
+	interrupt(t, s.gen)
+	if got := s.gen.awaitExit(t); got != 0 {
+		t.Errorf("generate exited with %d after Ctrl-C, want 0", got)
+	}
+	if took := time.Since(interrupted); took > 5*time.Second {
+		t.Errorf("generate took %v to stop", took)
+	}
+	s.checkPartial(t)
 }
