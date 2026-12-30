@@ -35,8 +35,17 @@ jobs:
       - run: go test -race -count=1 ./...
 
   python:
-    name: worker (linux, cpu, no weights)
-    runs-on: ubuntu-latest
+    name: worker (${{ matrix.name }}, cpu, no weights)
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: linux, os: ubuntu-latest }
+          - { name: windows, os: windows-latest }
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
     env:
       UV_NO_SYNC: 1 # or uv run replaces the PyTorch installed below
     steps:
@@ -46,10 +55,11 @@ jobs:
           go-version-file: go.mod
       - uses: astral-sh/setup-uv@v10.4.2
       # The locked versions, except PyTorch: the locked one brings 3 GB of CUDA.
+      # So does the source that pyproject.toml names for Windows.
       - run: |
           uv venv --project python python/.venv
           uv export --project python --locked --prune torch --no-hashes --no-emit-project --output-file requirements.txt
-          uv pip install --python python/.venv --torch-backend cpu --requirements requirements.txt --editable python
+          uv pip install --python python/.venv --torch-backend cpu --no-sources --requirements requirements.txt --editable python
       - run: make check-python
       # The Go tests that start a real worker, which the other jobs skip.
       - run: go test -race -count=1 ./internal/executor/python ./internal/node ./cmd/shardwave
