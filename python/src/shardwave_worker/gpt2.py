@@ -85,7 +85,6 @@ class Model(nn.Module):
     """
 
     Config = Config
-    prefix = ""
     # OpenAI's checkpoint stores these as [in, out]; nn.Linear wants [out, in].
     transposed = ("c_attn.weight", "c_proj.weight", "c_fc.weight")
     ignored = (".attn.bias",)  # the causal mask, which the checkpoint has too
@@ -100,6 +99,11 @@ class Model(nn.Module):
         self.h = nn.ModuleDict({str(i): Block(cfg) for i in range(first, last)})
         if last == cfg.layers:
             self.ln_f = nn.LayerNorm(cfg.hidden, eps=cfg.eps)
+
+    @staticmethod
+    def stored_name(name: str) -> str:
+        """Returns the name that a parameter has in the weights file."""
+        return name
 
     def forward(self, x: Tensor, pos: int, past: list[KV] | None) -> tuple[Tensor, list[KV]]:
         """Runs tokens or activations that start at position pos."""

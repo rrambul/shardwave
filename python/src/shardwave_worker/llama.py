@@ -22,6 +22,7 @@ class Config:
     mlp: int
     eps: float
     theta: float
+    tied: bool
 
     @classmethod
     def from_json(cls, c: dict) -> "Config":
@@ -40,6 +41,7 @@ class Config:
             mlp=c["intermediate_size"],
             eps=c["rms_norm_eps"],
             theta=c["rope_theta"],
+            tied=c.get("tie_word_embeddings", False),
         )
 
 
@@ -111,23 +113,28 @@ class Block(nn.Module):
 class Model(nn.Module):
     """Layers [first, last) of a Llama model, plus the embedding or the head at the ends.
 
-    Parameters keep their names from the weights file, so the state dict of a
-    stage lists exactly the tensors it has to load.
+    The state dict of a stage lists exactly the tensors it has to load.
     """
 
     Config = Config
-    prefix = "model."
     transposed = ()
     ignored = ()
 
     def __init__(self, cfg: Config, first: int, last: int):
         super().__init__()
         self.cfg, self.first, self.last = cfg, first, last
-        if first == 0 or last == cfg.layers:
+        if first == 0 or (last == cfg.layers and cfg.tied):
             self.embed_tokens = nn.Embedding(cfg.vocab, cfg.hidden)
         self.layers = nn.ModuleDict({str(i): Block(cfg) for i in range(first, last)})
         if last == cfg.layers:
             self.norm = nn.RMSNorm(cfg.hidden, eps=cfg.eps)
+            if not cfg.tied:
+                self.lm_head = nn.Linear(cfg.hidden, cfg.vocab, bias=False)
+
+    @staticmethod
+    def stored_name(name: str) -> str:
+        """Returns the name that a parameter has in the weights file."""
+        return name if name == "lm_head.weight" else f"model.{name}"
 
     def forward(self, x: Tensor, pos: int, past: list[KV] | None) -> tuple[Tensor, list[KV]]:
         """Runs tokens or activations that start at position pos."""
@@ -139,6 +146,6 @@ class Model(nn.Module):
             x, kv = block(x, rope, past[i] if past else None)
             cache.append(kv)
         if self.last == self.cfg.layers:
-            # The head is tied to the token embedding.
-            x = F.linear(self.norm(x[:, -1]), self.embed_tokens.weight)
+            head = self.embed_tokens if self.cfg.tied else self.lm_head
+            x = F.linear(self.norm(x[:, -1]), head.weight)
         return x, cache

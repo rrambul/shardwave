@@ -147,7 +147,7 @@ def load_model(
     """
     with torch.device("meta"):
         model = arch(cfg, first, last)
-        known = {arch.prefix + name for name in arch(cfg, 0, cfg.layers).state_dict()}
+        known = {arch.stored_name(name) for name in arch(cfg, 0, cfg.layers).state_dict()}
 
     def check(names: Iterable[str]) -> None:
         unknown = sorted(n for n in set(names) - known if not n.endswith(arch.ignored))
@@ -156,19 +156,19 @@ def load_model(
 
     files = files_by_tensor(fetch, weights)
     check(files)
-    missing = sorted({arch.prefix + name for name in model.state_dict()} - files.keys())
+    missing = sorted({arch.stored_name(name) for name in model.state_dict()} - files.keys())
     if missing:
         raise ValueError(f"{len(missing)} tensors are missing in {weights}, such as {missing[0]}")
 
     names = defaultdict(list)
     for name in model.state_dict():
-        names[files[arch.prefix + name]].append(name)
+        names[files[arch.stored_name(name)]].append(name)
     state = {}
     for file in names:
         with safe_open(fetch(file), framework="pt") as f:
             check(f.keys())  # the list may not name everything in the file
             for name in names[file]:
-                t = f.get_tensor(arch.prefix + name)
+                t = f.get_tensor(arch.stored_name(name))
                 if name.endswith(arch.transposed):
                     t = t.T
                 state[name] = t.to(device, dtype).contiguous()
