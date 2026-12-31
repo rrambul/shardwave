@@ -89,6 +89,36 @@ func TestGenerateSurvivesDeadWorker(t *testing.T) {
 	}
 }
 
+func TestWorkerRestartTimeout(t *testing.T) {
+	for _, owner := range []string{"generate", "node"} {
+		t.Run(owner, func(t *testing.T) {
+			fakeUV(t, fakeCrash)
+			const want = "worker was not ready within 1ns"
+			ctx, cancel := context.WithTimeout(t.Context(), patience)
+			defer cancel()
+			var generateLog, nodeLog logBuffer
+			args := []string{"generate", "--prompt", "hello", "--max-tokens", "40"}
+			if owner == "node" {
+				addr := startNode(t, &nodeLog, "--serve", "m/0:4", "--restart-timeout", "1ns")
+				args = append(args, "--stages", "m/0:4@"+addr, "--retry-for", "2s")
+				if got := run(ctx, args, io.Discard, &generateLog); got != 1 {
+					t.Fatalf("run(%q) = %d, want 1; it logged:\n%s", args, got, &generateLog)
+				}
+				// The node can still be stopping the replacement after generate gives up.
+				nodeLog.await(t, ctx.Done(), want, func(log string) bool { return strings.Contains(log, want) })
+				return
+			}
+
+			// Keep the local supervisor alive until it reports the failed restart.
+			args = append(args, "--stages", "m/0:4@local", "--restart-timeout", "1ns", "--retry-for", patience.String())
+			run(ctx, args, io.Discard, on(want, &generateLog, cancel))
+			if got := generateLog.String(); !strings.Contains(got, want) {
+				t.Errorf("generate logged %q, want it to mention %q", got, want)
+			}
+		})
+	}
+}
+
 func TestWorkerThatCannotLoad(t *testing.T) {
 	fakeUV(t, fakeBroken)
 	for _, args := range [][]string{
