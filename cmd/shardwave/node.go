@@ -27,7 +27,9 @@ const (
 	deviceUsage = "where local stages run: auto, cpu, mps or cuda"
 	dtypeUsage  = "type of the weights and the KV cache of local stages: f32, or bf16 for half the memory"
 
-	defaultStageTimeout = time.Minute
+	defaultStageTimeout   = time.Minute
+	defaultRestartTimeout = time.Minute
+	restartTimeoutUsage   = "how long a restarted local worker may take to load its layers"
 )
 
 func runNode(ctx context.Context, args []string, _, stderr io.Writer, log *slog.Logger) (err error) {
@@ -40,10 +42,14 @@ func runNode(ctx context.Context, args []string, _, stderr io.Writer, log *slog.
 	device := fs.String("device", "auto", deviceUsage)
 	dtype := fs.String("dtype", "f32", dtypeUsage)
 	stageTimeout := fs.Duration("stage-timeout", defaultStageTimeout, "how long a worker may take for a request before it is restarted")
+	restartTimeout := fs.Duration("restart-timeout", defaultRestartTimeout, restartTimeoutUsage)
 	if err := parseFlags(fs, args); err != nil {
 		return err
 	}
-	if err := checkStageTimeout(*stageTimeout); err != nil {
+	if err := checkTimeout("--stage-timeout", *stageTimeout); err != nil {
+		return usageError(fs, err)
+	}
+	if err := checkTimeout("--restart-timeout", *restartTimeout); err != nil {
 		return usageError(fs, err)
 	}
 	if err := checkDevice(*device); err != nil {
@@ -74,7 +80,13 @@ func runNode(ctx context.Context, args []string, _, stderr io.Writer, log *slog.
 		}
 		log.Info("loading stages", "stages", *serve)
 		var w *workers // not :=, which would hide the err that the defer sets
-		w, err = startWorkers(ctx, stages, python.Config{Device: *device, DType: *dtype, Stderr: stderr, RequestTimeout: *stageTimeout}, log)
+		w, err = startWorkers(ctx, stages, python.Config{
+			Device:         *device,
+			DType:          *dtype,
+			Stderr:         stderr,
+			RequestTimeout: *stageTimeout,
+			RestartTimeout: *restartTimeout,
+		}, log)
 		if err != nil {
 			return err
 		}
@@ -110,9 +122,9 @@ func checkReachable(listen string) error {
 	return fmt.Errorf("--mdns needs an IPv4 address in --listen that other machines can reach, such as 0.0.0.0:%d, not %s", addr.Port, listen)
 }
 
-func checkStageTimeout(d time.Duration) error {
+func checkTimeout(flag string, d time.Duration) error {
 	if d <= 0 {
-		return fmt.Errorf("--stage-timeout is %v, want more than 0", d)
+		return fmt.Errorf("%s is %v, want more than 0", flag, d)
 	}
 	return nil
 }

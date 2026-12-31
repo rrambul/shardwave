@@ -136,7 +136,7 @@ rounding is much coarser, and a recovered text often continues differently.
 |---|---|
 | A Python worker dies | starts it again, after 1 s at first and at most 30 s |
 | A Python worker hangs | kills it after `--stage-timeout` (default 60s) without an answer, then the same |
-| A restarted Python worker hangs while loading | kills it after 60 s without being ready (the first start has no limit, because it may download the weights), then starts it again |
+| A restarted Python worker hangs while loading | kills it after `--restart-timeout` (default 1m) without being ready, then starts it again. Set the flag on `node` or `generate`, whichever runs the worker. The first start has no limit because it may download the weights |
 | A node dies or goes silent | `generate` dials the same address until a node answers there, or goes on at the next one if the stage has [several](#a-second-node-for-a-stage); silence is noticed after 6 s |
 | A peer in `--peers` is lost | `node` dials it again until it answers |
 | A peer found with `--mdns` is lost | the same, but only for as long as it answers on the network |

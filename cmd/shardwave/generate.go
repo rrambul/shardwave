@@ -56,6 +56,7 @@ func runGenerate(ctx context.Context, args []string, stdout, stderr io.Writer, l
 	seed := fs.Uint64("seed", 0, "seed for a temperature above 0")
 	stageTimeout := fs.Duration("stage-timeout", defaultStageTimeout,
 		"how long a local worker may take for a request before it is restarted; an answer of a node may take twice as long")
+	restartTimeout := fs.Duration("restart-timeout", defaultRestartTimeout, restartTimeoutUsage)
 	retryFor := fs.Duration("retry-for", 2*time.Minute, "how long to keep trying to get past a lost stage; 0 gives up at once")
 	if err := parseFlags(fs, args); err != nil {
 		return err
@@ -64,7 +65,10 @@ func runGenerate(ctx context.Context, args []string, stdout, stderr io.Writer, l
 	if err != nil {
 		return usageError(fs, err)
 	}
-	if err := checkStageTimeout(*stageTimeout); err != nil {
+	if err := checkTimeout("--stage-timeout", *stageTimeout); err != nil {
+		return usageError(fs, err)
+	}
+	if err := checkTimeout("--restart-timeout", *restartTimeout); err != nil {
 		return usageError(fs, err)
 	}
 	if *retryFor < 0 {
@@ -90,7 +94,13 @@ func runGenerate(ctx context.Context, args []string, stdout, stderr io.Writer, l
 		return err
 	}
 	defer func() { err = errors.Join(err, c.close()) }()
-	ps, err := c.pipelines(ctx, python.Config{Device: *model.device, DType: *model.dtype, Stderr: stderr, RequestTimeout: *stageTimeout}, plan)
+	ps, err := c.pipelines(ctx, python.Config{
+		Device:         *model.device,
+		DType:          *model.dtype,
+		Stderr:         stderr,
+		RequestTimeout: *stageTimeout,
+		RestartTimeout: *restartTimeout,
+	}, plan)
 	if err != nil {
 		return err
 	}
