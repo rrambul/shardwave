@@ -40,7 +40,7 @@ func fakeWorker(mode string) error {
 	arg := func(name string) string { return os.Args[slices.Index(os.Args, name)+1] }
 	model := &fakeModel{cache: make(map[executor.Session][fakeLayers]float32)}
 	if _, err := fmt.Sscanf(arg("--layers"), "%d:%d", &model.first, &model.end); err != nil || mode == fakeBroken {
-		return fmt.Errorf("no such layers in %s", arg("--dtype"))
+		return fmt.Errorf("no such layers in %s on %s", arg("--dtype"), arg("--device"))
 	}
 	var ready protocol.Ready
 	if _, err := hex.Decode(ready.Token[:], []byte(os.Getenv("SHARDWAVE_WORKER_TOKEN"))); err != nil {
