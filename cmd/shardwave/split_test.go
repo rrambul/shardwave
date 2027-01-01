@@ -74,6 +74,10 @@ func TestSplitCommand(t *testing.T) {
 			"nodes only, one layer each", "2", "[::1]:7001=1,pc:7001=1",
 			"node at [::1]:7001: --serve gpt2/0:1\nnode at pc:7001: --serve gpt2/1:2\n", "gpt2/0:1@[::1]:7001,gpt2/1:2@pc:7001",
 		},
+		{
+			"port boundaries", "2", "pc:0001=1,[::1]:65535=1",
+			"node at pc:0001: --serve gpt2/0:1\nnode at [::1]:65535: --serve gpt2/1:2\n", "gpt2/0:1@pc:0001,gpt2/1:2@[::1]:65535",
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -108,6 +112,11 @@ func TestSplitUsage(t *testing.T) {
 		{"no machine", "m", "12", "=5", `"=5" does not look like`},
 		{"no port", "m", "12", "192.168.0.7=5", `"192.168.0.7=5" does not look like`},
 		{"empty port", "m", "12", "b:=5", `"b:=5" does not look like`},
+		{"zero port", "m", "12", "b:0=5", `address "b:0" needs a port from 1 to 65535`},
+		{"oversized port", "m", "12", "[::1]:65536=5", `address "[::1]:65536" needs a port from 1 to 65535`},
+		{"named port", "m", "12", "local=1,b:http=5", `address "b:http" needs a port from 1 to 65535`},
+		{"negative port", "m", "12", "b:-1=5", `address "b:-1" needs a port from 1 to 65535`},
+		{"signed port", "m", "12", "b:+1=5", `address "b:+1" needs a port from 1 to 65535`},
 		{"empty host", "m", "12", ":1=5", `":1=5" does not look like`},
 		{"host that --stages would take for two", "m", "12", "a+b:1=5", `"a+b:1=5" does not look like`},
 		{"empty memory", "m", "12", "local=", `is "", want a number above 0`},
