@@ -5,9 +5,13 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"log/slog"
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/rrambul/shardwave/internal/executor"
+	"github.com/rrambul/shardwave/internal/pipeline"
 )
 
 // logOnFailure prints what log collected if the test fails.
@@ -182,6 +186,50 @@ func TestBench(t *testing.T) {
 	logOnFailure(t, &log)
 	addr := startNode(t, &log, "--serve", "m/2:4")
 	checkBench(t, &log, "fake", 4, "--prompt", "hello", "--stages", "m/0:2@local,m/2:4@"+addr, "--baseline", "m/0:4@local")
+}
+
+func TestBenchSettings(t *testing.T) {
+	fakeUV(t, fakeServe)
+	var stdout bytes.Buffer
+	var log logBuffer
+	logOnFailure(t, &log)
+	args := []string{"bench", "--stages", "m/0:4@local", "--prompt", "hello", "--dtype", "bf16", "--repeat", "3", "--max-tokens", "4"}
+	if got := run(t.Context(), args, &stdout, &log); got != 0 {
+		t.Fatalf("run(%q) = %d, want 0", args, got)
+	}
+	var r report
+	if err := json.Unmarshal(stdout.Bytes(), &r); err != nil {
+		t.Fatal(err)
+	}
+	if r.DType != "bf16" || r.Repetitions != 3 || r.MaxTokens != 4 || r.Prompt != "hello" {
+		t.Errorf("got dtype=%q repeat=%d max-tokens=%d prompt=%q, want bf16, 3, 4, hello", r.DType, r.Repetitions, r.MaxTokens, r.Prompt)
+	}
+}
+
+type benchExecutor struct{ fakeModel }
+
+func (e *benchExecutor) Execute(_ context.Context, req executor.Request) (executor.Response, error) {
+	output, err := e.run(req)
+	return executor.Response{Output: output}, err
+}
+
+func (*benchExecutor) Release(context.Context, executor.Session) error { return nil }
+
+func TestMeasureKeepsEveryRepetition(t *testing.T) {
+	e := &benchExecutor{fakeModel{end: fakeLayers, cache: make(map[executor.Session][fakeLayers]float32)}}
+	p, err := pipeline.New([]pipeline.Stage{{ID: "m/0:4", Executor: e}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	runs := []*measurement{{pipeline: p, Cache: true}, {pipeline: p, Cache: false}}
+	if err := measure(t.Context(), slog.New(slog.DiscardHandler), runs, "hello", 4, 3); err != nil {
+		t.Fatal(err)
+	}
+	for _, m := range runs {
+		if got := len(m.results); got != 3 {
+			t.Errorf("cache=%t: got %d results, want 3", m.Cache, got)
+		}
+	}
 }
 
 func TestBenchDoesNotRetry(t *testing.T) {
