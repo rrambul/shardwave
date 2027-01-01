@@ -105,8 +105,24 @@ func runGenerate(ctx context.Context, args []string, stdout, stderr io.Writer, l
 		return err
 	}
 
-	res, err := ps[0].Generate(ctx, *model.prompt, opts, func(text string) { fmt.Fprint(stdout, text) })
-	fmt.Fprintln(stdout)
+	genCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	var writeErr error
+	res, err := ps[0].Generate(genCtx, *model.prompt, opts, func(text string) {
+		// Generate may flush a final piece of text after cancellation.
+		if writeErr != nil {
+			return
+		}
+		if _, writeErr = fmt.Fprint(stdout, text); writeErr != nil {
+			cancel()
+		}
+	})
+	if writeErr != nil {
+		return writeErr
+	}
+	if _, writeErr = fmt.Fprintln(stdout); writeErr != nil {
+		return errors.Join(err, writeErr)
+	}
 	writeSummary(stderr, res)
 	return err
 }
