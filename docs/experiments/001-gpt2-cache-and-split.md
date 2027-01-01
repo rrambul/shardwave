@@ -143,4 +143,5 @@ workers; only the place of the second one differs.
   cost after every pause; we have not looked into its cause.
 
 **Still to do:** the same run between the Mac and the PC. Nothing here says what
-a LAN costs.
+a LAN costs. Since 2026-12-28 the last stage picks the token at temperature 0 and
+returns 8 bytes, also in `bench`, so measure one Mac again before comparing.

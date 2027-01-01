@@ -27,6 +27,9 @@ linters:
     gosec:
       excludes:
         - G304 # reading a file whose path came from a flag is the point of --key
+    nolintlint:
+      require-explanation: true
+      require-specific: true
   exclusions:
     presets:
       - std-error-handling # unchecked errors on Close, Print, …
