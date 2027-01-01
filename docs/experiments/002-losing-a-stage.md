@@ -131,9 +131,9 @@ Everything above describes the code before it.
 | A lost node is not dialled again | `node.At`, and `node --peers` |
 | There is no recovery code, so resuming is by hand | `Options.RetryFor` in `internal/pipeline`, `generate --retry-for` |
 
-`cmd/shardwave/recovery_test.go` and `recovery_unix_test.go` repeat the four
-cases with tiny models and compare the whole text with that of an undisturbed
-run, also at a temperature above 0. They check the text, not the times.
+`cmd/shardwave/recovery_test.go` repeats the four cases with tiny models and
+compares the whole text with that of an undisturbed run, also at a temperature
+above 0. It checks the text, not the times.
 
 **What a prefill does not restore exactly.** On real GPT-2 weights the logits
 after a recovery differ from the undisturbed ones by about 1e-4, on MPS and on

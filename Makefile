@@ -3,8 +3,7 @@ BIN := bin/shardwave
 COVER_PROFILE := cover.out
 COVER_MIN := 90
 
-# Pinned so the laptop and CI run the same linter. After `brew install golangci-lint`:
-#   make check GOLANGCI=golangci-lint
+# Pinned so that everybody runs the same linter as CI.
 GOLANGCI_VERSION := v2.15.0
 GOLANGCI ?= $(GO) run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$(GOLANGCI_VERSION)
 

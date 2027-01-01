@@ -17,7 +17,7 @@ reasoning, which is usually better than the rule.
 - `gofmt`, `gofumpt`, and `goimports` decide formatting; nobody argues about it. [CRC]
 - `go vet` and the linters in `.golangci.yml` run on every change. A `nolint`
   names the linter and gives a reason on the same line.
-- `go test -race -count=1 ./...` is the only way tests run.
+- `make check` and CI run the tests with `go test -race -count=1`.
 - Every package, `cmd/` included, keeps statement coverage at or above 90%
   (`scripts/cover.sh`, run by `make test`).
 - Every exported identifier has a doc comment (revive `exported`). [DOC]
@@ -66,7 +66,8 @@ reasoning, which is usually better than the rule.
 - `ctx context.Context` is the first parameter, named `ctx`. [CRC]
 - Never store a context in a struct. Pass it. [CRC]
 - Never pass `nil`; use `context.TODO()` when unsure. [CRC]
-- Every blocking loop selects on `ctx.Done()`. [Go blog, *Context*]
+- Every blocking loop selects on `ctx.Done()`, or ends when its connection is
+  closed. [Go blog, *Context*]
 
 ## 6. Interfaces
 
@@ -74,7 +75,7 @@ reasoning, which is usually better than the rule.
 - Keep it small. Two methods are better than five. [EG]
 - Accept interfaces, return concrete types. [GSG]
 - Do not add an interface before there is a second implementation or a test
-  that needs one. The two ports from ADR-0002 and ADR-0003 are the deliberate
+  that needs one. The ports from ADR-0002 and ADR-0003 are the deliberate
   exception; nothing else gets one for free. [GSG]
 - Satisfying an interface is implicit. Do not write `var _ Foo = (*Bar)(nil)`
   unless the compile-time check is the point. [EG]
@@ -95,7 +96,6 @@ reasoning, which is usually better than the rule.
   [Dave Cheney, *Never start a goroutine without knowing how it will stop*]
 - The function that starts a goroutine owns its lifetime: `sync.WaitGroup` or
   `errgroup`, and `Close` returns only when every goroutine has exited. [GSG]
-- Every goroutine takes a `ctx` and exits when it is cancelled. [Go blog, *Context*]
 - Close a channel from the sender, never from a receiver. [Go blog, *Pipelines*]
 - A mutex protects state; a channel hands ownership between goroutines.
   Pick by which one you are doing. [Go blog, *Share Memory By Communicating*]
@@ -136,7 +136,7 @@ reasoning, which is usually better than the rule.
 ## 12. Dependencies and layout
 
 - Standard library first. `golang.org/x` is acceptable. Anything else is
-  justified in the commit message or an ADR. (This repo.)
+  justified in the pull request or an ADR. (This repo.)
 - `go mod tidy` runs in every commit that touches `go.mod`.
 - `internal/` for everything that is not the binary. Package by
   responsibility (`protocol`, `transport`), never by kind (`types`, `utils`).
@@ -147,5 +147,6 @@ reasoning, which is usually better than the rule.
 ## 13. Logging
 
 - `log/slog`, structured key/value pairs. [pkg.go.dev/log/slog]
-- Libraries return errors; `cmd/` logs them. [UBER]
+- Return errors and let `cmd/` log them. Code without a caller to return to,
+  as in `internal/node` and `python.Supervisor`, logs where it happens. [UBER]
 - Log the short peer ID (`ID.Short()`). Never a private key, a seed, or a full payload.

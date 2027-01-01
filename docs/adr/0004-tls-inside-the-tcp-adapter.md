@@ -1,6 +1,6 @@
 # ADR-0004 — TLS 1.3 inside the TCP adapter
 
-- **Status:** Proposed
+- **Status:** Proposed, discussed in [#7](https://github.com/rrambul/shardwave/issues/7)
 - **Date:** 2026-12-28
 
 ## Context

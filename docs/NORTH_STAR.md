@@ -67,8 +67,6 @@ become Shardwave's problems at Horizon B — but none is attempted until the
 pipeline works and is measured. Horizon C's design should not foreclose them;
 Horizon C's effort should not be spent on them.
 
-See ADR-0001 for why we do not pursue OTP-based coordination.
-
 ## 4. Priorities
 
 - **Primary — Model parallelism.** Partition one model across machines.
@@ -84,11 +82,11 @@ model-parallel inference" without overengineering the first step.
 ### Go is the brain
 
 The Go node owns peer identity, discovery, connections, framing, liveness, the
-peer table, and — eventually — pipeline orchestration (which stage runs where,
-routing activations between stages). Python is an execution worker behind a
-boundary the Go node controls.
+peer table, and pipeline orchestration (routing activations between stages, and
+resuming after one is lost). The user says which stage runs where, in
+`--stages`. Python is an execution worker behind a boundary the Go node controls.
 
-### Two ports, one protocol
+### Three ports, one protocol
 
 ```
                  ┌─────────────────────────── Go node ───────────────────────────┐
@@ -149,8 +147,8 @@ logits, they still travel and `pipeline` in Go picks the token. That is where th
 random state lives, and recovery depends on it.
 
 Go relays activations. The control/data-plane split that real systems
-converge on is deliberately deferred until Sprint 004 measures the cost of not
-having it (ADR-0003).
+converge on is deliberately deferred (ADR-0003). On loopback the overhead stayed
+under the 15% line set there; the run over a LAN decides.
 
 ### Ports-and-adapters guardrails
 
@@ -170,21 +168,22 @@ This pattern inflates if unattended. Rules:
 | Layer | Choice | Notes |
 |---|---|---|
 | Core, networking, orchestration | **Go** | Standard library first. No libp2p until an ADR-0002 trigger fires. |
-| Model execution | **Python + PyTorch** | Subordinate to the Go node. No networking beyond loopback. |
+| Model execution | **Python + PyTorch** | Subordinate to the Go node, which talks to it over loopback only. Downloads the weights from Hugging Face itself. |
 | Coordination runtime | **None beyond Go** | Elixir/OTP considered and rejected — ADR-0001. |
-| Dashboard / observability | TypeScript, *future* | Not before Sprint 004 produces something worth looking at. |
 
-Tooling: `uv` for Python, a `Makefile` for the Mac dev loop, `GOOS=windows`
+Tooling: `uv` for Python, a `Makefile` for builds and checks, `GOOS=windows`
 cross-compilation for the PC.
 
 ## 7. Test bed
 
-Two real machines, two architectures, one LAN. Horizon C is not simulated.
+Horizon C is to be tested on two real machines, two architectures, one LAN, not
+simulated. So far every split model ran on one machine
+([#1](https://github.com/rrambul/shardwave/issues/1)).
 
 | Machine | Chip / GPU | Memory | Target | PyTorch backend |
 |---|---|---|---|---|
 | Mac | Apple M4 | 24 GB unified | `darwin/arm64` | MPS (or CPU) |
-| Windows PC | RTX 5070 (Blackwell, `sm_120`) | 12 GB VRAM | `windows/amd64`, **native, not WSL2** | CUDA 12.8+, PyTorch ≥ 2.7 |
+| Windows PC | RTX 5070 (Blackwell, `sm_120`) | 12 GB VRAM | `windows/amd64`, **native, not WSL2** | CUDA, versions in `python/pyproject.toml` |
 
 WSL2 is excluded because its virtual NAT breaks inbound LAN connections and
 mDNS — the exact things under test. Native Windows is also *more*
@@ -194,6 +193,11 @@ heterogeneous, which is a feature.
 
 Sprints are scoped by the question they answer, not by calendar. Each ends with
 something that runs and, from Sprint 004 on, something that is measured.
+
+Sprints 001 to 006 are done on one machine. What they ask of two machines is not:
+the handshake over the LAN (001), GPT-2 on the Mac and the PC (003), and the
+benchmark and the pulled cable on a real network (004). That is
+[#1](https://github.com/rrambul/shardwave/issues/1).
 
 ### Sprint 001 — P2P Foundation
 
@@ -214,7 +218,7 @@ Two Go nodes establish an authenticated connection and keep it alive.
 6. **Peer table** — connected peers by PeerID with connect/disconnect
    transitions.
 7. **Graceful shutdown** — Ctrl-C → `context` cancellation → every goroutine
-   exits, nothing leaks. *This is the Go lesson of the sprint.*
+   exits, nothing leaks.
 8. **Tests** against the `Transport` port using `transport/tcp` on random
    ports: connect, send/recv round-trip, disconnect event fires.
 9. **Cross-machine** — Go node on the Mac, `GOOS=windows` build on the PC,
@@ -230,20 +234,20 @@ The `Executor` port is born. Node A's Python worker computes `y = Wx`; node A
 ships `y` to node B; node B's worker computes the next matmul. Also: the Go
 mock executor, so Sprints 001–002 are testable with no Python installed.
 
-Tensor payload format: small header (dtype, shape, stage id) + raw bytes,
+Tensor payload format: small header (dtype, shape) + raw bytes,
 safetensors-style. Never pickle.
 
 ### Sprint 003 — Model Parallelism POC
 
-Replace the matmuls with real layers. **GPT-2 124M via nanoGPT** — ~300 lines
-of pure PyTorch, real weights, `transformer.h[0:6]` on one node and `h[6:12]`
-on the other. Runs on CPU in seconds.
+Replace the matmuls with real layers. **GPT-2 124M** in our own PyTorch
+code, real weights, `transformer.h[0:6]` on one node and `h[6:12]` on the other.
+Runs on CPU in seconds.
 
 Deliberately **without a KV cache**: per-token activations are
 `[1, seq_len, 768]` and grow with every generated token. You watch the transfer
 grow. The fix is the first task of Sprint 004.
 
-Cross-machine (Mac ↔ PC) from the start.
+It is also meant to run between the Mac and the PC.
 
 ### Sprint 004 — Measure
 
@@ -261,8 +265,9 @@ Relay-overhead number feeds the ADR-0003 revisit.
 ### Sprint 005 — Graduate the model
 
 Move from GPT-2 to a modern small model (SmolLM2 / Qwen2.5-0.5B / Llama-3.2-1B
-class — RoPE, GQA). The Python executor adapter grows up here, whether that
-means HF layer modules or llama.cpp.
+class — RoPE, GQA). It became SmolLM2-135M
+([experiment 003](experiments/003-smollm2-split.md)), in our own PyTorch code for
+the Llama architecture.
 
 ### Sprint 006 — Recovery
 
@@ -296,9 +301,11 @@ network is [#1](https://github.com/rrambul/shardwave/issues/1).
 ### Future (unordered, pulled in by need)
 
 finding another node for a lost stage by itself (`--stages` can name several) ·
-heterogeneous scheduling (MPS vs CUDA, uneven stage sizes) · request
-parallelism · GPU deployment on both machines · libp2p adapter when an ADR-0002
-trigger fires · untrusted WAN participation (Horizon B) · dashboard.
+splitting by the speed of each machine, not only its memory · request
+parallelism · CUDA on the PC ([#2](https://github.com/rrambul/shardwave/issues/2)) ·
+encryption ([#7](https://github.com/rrambul/shardwave/issues/7), ADR-0004) ·
+libp2p adapter when an ADR-0002 trigger fires · untrusted WAN participation
+(Horizon B) · dashboard.
 
 ## 9. Engineering principles
 
@@ -342,7 +349,6 @@ Small decisions not worth an ADR:
   same framing; nothing measurable lost).
 - Windows node runs natively, not under WSL2.
 - `internal/` for all Go packages — nobody imports this as a library.
-- nanoGPT/GPT-2 is the first model to partition; replaced by plan in Sprint 005.
 - MIT license.
 
 ## 12. Open questions
