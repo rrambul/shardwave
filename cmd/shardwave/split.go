@@ -64,6 +64,11 @@ func parseMachines(s string) ([]machine, error) {
 		if host, port, err := net.SplitHostPort(where); !ok || where != local && (err != nil || host == "" || port == "" || strings.Contains(host, "+")) {
 			return nil, fmt.Errorf("machine %q does not look like local=24 or host:port=12", item)
 		}
+		if where != local {
+			if err := checkAddr(where); err != nil {
+				return nil, fmt.Errorf("machine %q: %w", item, err)
+			}
+		}
 		n, err := strconv.ParseFloat(memory, 64)
 		size := new(big.Rat).SetFloat64(n) // nil if n is not finite
 		if err != nil || size == nil || size.Sign() <= 0 {

@@ -113,6 +113,15 @@ func TestUsage(t *testing.T) {
 		{"baseline with two addresses", []string{"bench", "--prompt", "x", "--stages", "m/0:1@local", "--baseline", "m/0:1@h:1+h:2"}, 2, `stage "m/0:1" has several addresses`},
 		{"bad temperature", []string{"generate", "--prompt", "x", "--stages", "m/0:1@local", "--temperature", "-1"}, 2, "temperature -1"},
 		{"bad address", []string{"node", "--listen", "not an address"}, 1, "not an address"},
+		{"peer without port", []string{"node", "--listen", "not an address", "--peers", "localhost"}, 2, `--peers: address "localhost"`},
+		{"peer with oversized port", []string{"node", "--listen", "not an address", "--peers", "127.0.0.1:99999"}, 2, `--peers: address "127.0.0.1:99999"`},
+		{"peer with zero port", []string{"node", "--listen", "not an address", "--peers", "localhost:0"}, 2, `--peers: address "localhost:0"`},
+		{"second peer without port", []string{"node", "--listen", "not an address", "--peers", "127.0.0.1:7001,localhost"}, 2, `--peers: address "localhost"`},
+		{"stage without port", []string{"generate", "--prompt", "x", "--stages", "m/0:1@localhost"}, 2, `stage "m/0:1@localhost": address "localhost"`},
+		{"bench stage without port", []string{"bench", "--prompt", "x", "--stages", "m/0:1@localhost"}, 2, `stage "m/0:1@localhost": address "localhost"`},
+		{"second stage address without port", []string{"generate", "--prompt", "x", "--stages", "m/0:1@127.0.0.1:1+localhost"}, 2, `stage "m/0:1@127.0.0.1:1+localhost": address "localhost"`},
+		{"stage with empty port", []string{"generate", "--prompt", "x", "--stages", "m/0:1@localhost:"}, 2, `stage "m/0:1@localhost:": address "localhost:"`},
+		{"baseline without port", []string{"bench", "--prompt", "x", "--stages", "m/0:1@local", "--baseline", "m/0:1@localhost"}, 2, `--baseline: stage "m/0:1@localhost": address "localhost"`},
 		{"bad baseline", []string{"bench", "--prompt", "x", "--stages", "m/0:1@local", "--baseline", "m"}, 2, `"m"`},
 		{"gap in the baseline", []string{"bench", "--prompt", "x", "--stages", "m/0:1@local", "--baseline", "n/1:2@local"}, 2, `--baseline: pipeline: stage "n/1:2" starts at layer 1`},
 		{"empty baseline", []string{"bench", "--prompt", "x", "--stages", "m/0:1@local", "--baseline", ","}, 2, "--baseline has no stages"},
@@ -142,6 +151,36 @@ func TestUsage(t *testing.T) {
 			}
 			if !strings.Contains(stderr.String(), tt.says) {
 				t.Errorf("run(%q) printed %q, want it to mention %q", tt.args, stderr.String(), tt.says)
+			}
+		})
+	}
+}
+
+func TestCheckAddr(t *testing.T) {
+	tests := []struct {
+		addr  string
+		valid bool
+	}{
+		{"localhost:1", true},
+		{"127.0.0.1:65535", true},
+		{":7001", true},
+		{"host:0001", true},
+		{"[::1]:7001", true},
+		{"[fe80::1%eth0]:7001", true},
+		{"local", false},
+		{"localhost", false},
+		{"localhost:", false},
+		{"localhost:0", false},
+		{"localhost:65536", false},
+		{"localhost:-1", false},
+		{"localhost:http", false},
+		{"::1:7001", false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.addr, func(t *testing.T) {
+			err := checkAddr(tt.addr)
+			if (err == nil) != tt.valid {
+				t.Errorf("checkAddr(%q) = %v, want valid: %v", tt.addr, err, tt.valid)
 			}
 		})
 	}

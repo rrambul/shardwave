@@ -58,6 +58,12 @@ func runNode(ctx context.Context, args []string, _, stderr io.Writer, log *slog.
 	if err := checkDType(*dtype); err != nil {
 		return usageError(fs, err)
 	}
+	peerAddrs := splitList(*peers)
+	for _, addr := range peerAddrs {
+		if err := checkAddr(addr); err != nil {
+			return usageError(fs, fmt.Errorf("--peers: %w", err))
+		}
+	}
 	if *findPeers {
 		if err := checkReachable(*listen); err != nil {
 			return usageError(fs, err)
@@ -70,7 +76,7 @@ func runNode(ctx context.Context, args []string, _, stderr io.Writer, log *slog.
 
 	cfg := node.Config{
 		ID:        id.ID(),
-		Discovery: []transport.Discovery{static.New(splitList(*peers)...)},
+		Discovery: []transport.Discovery{static.New(peerAddrs...)},
 		Logger:    log,
 	}
 	if ids := splitList(*serve); len(ids) > 0 {

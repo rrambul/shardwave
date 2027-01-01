@@ -5,7 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/rrambul/shardwave/internal/executor"
@@ -63,6 +65,23 @@ func checkAddrs(addrs []string) error {
 		case slices.Contains(addrs[:i], addr):
 			return fmt.Errorf("address %s is there twice", addr)
 		}
+		if addr != local {
+			if err := checkAddr(addr); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+func checkAddr(addr string) error {
+	_, port, err := net.SplitHostPort(addr)
+	if err != nil {
+		return fmt.Errorf("address %q must be in host:port form", addr)
+	}
+	n, err := strconv.ParseUint(port, 10, 16)
+	if err != nil || n == 0 {
+		return fmt.Errorf("address %q needs a port from 1 to 65535", addr)
 	}
 	return nil
 }
