@@ -544,6 +544,10 @@ func TestSampler(t *testing.T) {
 	if got := draw(0, 1, 1, 3, 3, 2); !reflect.DeepEqual(got, []int{0, 1000, 0, 0}) {
 		t.Errorf("greedy counts = %v, want always the first maximum", got)
 	}
+	// At temperature 2, log(9) becomes log(3), so the second token has probability 3/4.
+	if counts := draw(2, 1, 0, float32(math.Log(9))); counts[1] < 700 || counts[1] > 800 {
+		t.Errorf("temperature 2 counts = %v, want about [250 750]", counts)
+	}
 	// Probabilities 0, 1/4 and 3/4; the large offset must not overflow.
 	got := draw(1, 1, -inf, 5000, 5000+float32(math.Log(3)))
 	if got[0] != 0 || got[1] < 200 || got[1] > 300 {
