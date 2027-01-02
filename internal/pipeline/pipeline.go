@@ -144,7 +144,7 @@ func Check(stages []executor.StageID) error {
 	var model string
 	next := 0
 	for i, id := range stages {
-		m, first, end, err := parseStage(id)
+		m, first, end, err := ParseStage(id)
 		if err != nil {
 			return err
 		}
@@ -162,7 +162,8 @@ func Check(stages []executor.StageID) error {
 	return nil
 }
 
-func parseStage(id executor.StageID) (model string, first, end int, err error) {
+// ParseStage splits a stage ID into its model and nonempty layer range.
+func ParseStage(id executor.StageID) (model string, first, end int, err error) {
 	bad := fmt.Errorf(`pipeline: stage %q does not look like "model/0:6"`, id)
 	i := strings.LastIndex(string(id), "/") // the model name may contain slashes
 	if i <= 0 {

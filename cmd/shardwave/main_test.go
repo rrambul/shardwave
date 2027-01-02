@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"runtime"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -141,7 +142,6 @@ func TestUsage(t *testing.T) {
 		{"mdns on localhost", []string{"node", "--mdns", "--listen", "localhost:7001"}, 2, "such as 0.0.0.0:7001"},
 		{"mdns on one IPv6 address", []string{"node", "--mdns", "--listen", "[2001:db8::1]:7001"}, 2, "such as 0.0.0.0:7001"},
 		{"mdns on a bad address", []string{"node", "--mdns", "--listen", "7001"}, 2, "--listen"},
-		{"bad stage", []string{"node", "--serve", "nonsense"}, 1, "nonsense"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -153,6 +153,56 @@ func TestUsage(t *testing.T) {
 				t.Errorf("run(%q) printed %q, want it to mention %q", tt.args, stderr.String(), tt.says)
 			}
 		})
+	}
+}
+
+func TestNodeServeUsage(t *testing.T) {
+	t.Setenv("PATH", t.TempDir())
+	for _, stages := range []struct {
+		list string
+		bad  string
+	}{
+		{"gpt2", "gpt2"},
+		{"gpt2/six", "gpt2/six"},
+		{"gpt2/6:0", "gpt2/6:0"},
+		{"gpt2/6:6", "gpt2/6:6"},
+		{"gpt2/-1:6", "gpt2/-1:6"},
+		{"gpt2/0:6,m/six", "m/six"},
+	} {
+		t.Run(stages.list, func(t *testing.T) {
+			dir := filepath.Join(t.TempDir(), "identity")
+			key := filepath.Join(dir, "node.key")
+			var stderr logBuffer
+			args := []string{"node", "--serve", stages.list, "--key", key}
+			if got := run(t.Context(), args, io.Discard, &stderr); got != 2 {
+				t.Errorf("run(%q) = %d, want 2", args, got)
+			}
+			log := stderr.String()
+			if !strings.Contains(log, "--serve: pipeline: stage "+strconv.Quote(stages.bad)) || !strings.Contains(log, "Usage of shardwave node:") {
+				t.Errorf("run(%q) logged %q, want usage with the invalid stage", args, log)
+			}
+			if strings.Contains(log, "loading stages") {
+				t.Errorf("run(%q) tried to load stages", args)
+			}
+			if _, err := os.Stat(dir); !os.IsNotExist(err) {
+				t.Errorf("run(%q) created the key directory or stat failed: %v", args, err)
+			}
+		})
+	}
+}
+
+func TestNodeServeIndependentStages(t *testing.T) {
+	t.Setenv("PATH", t.TempDir())
+	blocker := filepath.Join(t.TempDir(), "file")
+	if err := os.WriteFile(blocker, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, stages := range []string{"gpt2/6:12", "org/model/6:12,gpt2/0:6", ""} {
+		var stderr logBuffer
+		args := []string{"node", "--serve", stages, "--key", filepath.Join(blocker, "node.key")}
+		if got := run(t.Context(), args, io.Discard, &stderr); got != 1 || !strings.Contains(stderr.String(), "create key directory:") {
+			t.Errorf("run(%q) = %d, logged %q, want the key directory error", args, got, stderr.String())
+		}
 	}
 }
 

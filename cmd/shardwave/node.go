@@ -18,6 +18,7 @@ import (
 	"github.com/rrambul/shardwave/internal/executor/python"
 	"github.com/rrambul/shardwave/internal/node"
 	"github.com/rrambul/shardwave/internal/peer"
+	"github.com/rrambul/shardwave/internal/pipeline"
 	"github.com/rrambul/shardwave/internal/transport"
 	"github.com/rrambul/shardwave/internal/transport/tcp"
 )
@@ -69,6 +70,14 @@ func runNode(ctx context.Context, args []string, _, stderr io.Writer, log *slog.
 			return usageError(fs, err)
 		}
 	}
+	ids := splitList(*serve)
+	stages := make([]executor.StageID, len(ids))
+	for i, s := range ids {
+		stages[i] = executor.StageID(s)
+		if _, _, _, err := pipeline.ParseStage(stages[i]); err != nil {
+			return usageError(fs, fmt.Errorf("--serve: %w", err))
+		}
+	}
 	id, err := loadIdentity(*key)
 	if err != nil {
 		return err
@@ -79,11 +88,7 @@ func runNode(ctx context.Context, args []string, _, stderr io.Writer, log *slog.
 		Discovery: []transport.Discovery{static.New(peerAddrs...)},
 		Logger:    log,
 	}
-	if ids := splitList(*serve); len(ids) > 0 {
-		stages := make([]executor.StageID, len(ids))
-		for i, s := range ids {
-			stages[i] = executor.StageID(s)
-		}
+	if len(stages) > 0 {
 		log.Info("loading stages", "stages", *serve)
 		var w *workers // not :=, which would hide the err that the defer sets
 		w, err = startWorkers(ctx, stages, python.Config{
