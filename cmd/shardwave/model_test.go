@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"log/slog"
 	"slices"
@@ -57,6 +58,41 @@ func TestGenerate(t *testing.T) {
 	}
 	if got, summary := generate(split, "--max-tokens", "1"); got != want[:1]+"\n" || strings.Contains(summary, "per token") {
 		t.Errorf("one token: printed %q and %q, want only a prefill", got, summary)
+	}
+}
+
+func TestGenerateWriteFailure(t *testing.T) {
+	fakeUV(t, fakeServe)
+	for _, tc := range []struct {
+		name        string
+		newlineOnly bool
+	}{
+		{"first write", false},
+		{"final newline", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var log logBuffer
+			logOnFailure(t, &log)
+			writes := 0
+			failure := errors.New("output full")
+			stdout := writerFunc(func(p []byte) (int, error) {
+				writes++
+				if tc.newlineOnly && string(p) != "\n" {
+					return len(p), nil
+				}
+				return 0, failure
+			})
+			args := []string{"generate", "--prompt", "hello", "--max-tokens", "8", "--stages", "m/0:4@local"}
+			if got := run(t.Context(), args, stdout, &log); got != 1 {
+				t.Errorf("exit code = %d, want 1", got)
+			}
+			if !strings.Contains(log.String(), failure.Error()) {
+				t.Errorf("log does not mention %q", failure)
+			}
+			if !tc.newlineOnly && writes != 1 {
+				t.Errorf("writes = %d, want 1", writes)
+			}
+		})
 	}
 }
 
