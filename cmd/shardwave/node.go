@@ -64,6 +64,9 @@ func runNode(ctx context.Context, args []string, _, stderr io.Writer, log *slog.
 			return usageError(fs, fmt.Errorf("--peers: %w", err))
 		}
 	}
+	if _, err := net.ResolveTCPAddr("tcp", *listen); err != nil {
+		return usageError(fs, fmt.Errorf("--listen: %w", err))
+	}
 	if *findPeers {
 		if err := checkReachable(*listen); err != nil {
 			return usageError(fs, err)

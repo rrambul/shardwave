@@ -112,7 +112,10 @@ func TestUsage(t *testing.T) {
 		{"bench with two addresses", []string{"bench", "--prompt", "x", "--stages", "m/0:1@h:1+h:2"}, 2, `stage "m/0:1" has several addresses`},
 		{"baseline with two addresses", []string{"bench", "--prompt", "x", "--stages", "m/0:1@local", "--baseline", "m/0:1@h:1+h:2"}, 2, `stage "m/0:1" has several addresses`},
 		{"bad temperature", []string{"generate", "--prompt", "x", "--stages", "m/0:1@local", "--temperature", "-1"}, 2, "temperature -1"},
-		{"bad address", []string{"node", "--listen", "not an address"}, 1, "not an address"},
+		{"bad address", []string{"node", "--listen", "not an address"}, 2, "not an address"},
+		{"listen without port before serve", []string{"node", "--listen", "7000", "--serve", "m/0:1"}, 2, "--listen: "},
+		{"listen with oversized port", []string{"node", "--listen", "127.0.0.1:99999"}, 2, "--listen: "},
+		{"listen with negative port", []string{"node", "--listen", "127.0.0.1:-1"}, 2, "--listen: "},
 		{"peer without port", []string{"node", "--listen", "not an address", "--peers", "localhost"}, 2, `--peers: address "localhost"`},
 		{"peer with oversized port", []string{"node", "--listen", "not an address", "--peers", "127.0.0.1:99999"}, 2, `--peers: address "127.0.0.1:99999"`},
 		{"peer with zero port", []string{"node", "--listen", "not an address", "--peers", "localhost:0"}, 2, `--peers: address "localhost:0"`},
@@ -191,6 +194,29 @@ func TestCheckReachable(t *testing.T) {
 		if err := checkReachable(listen); err != nil {
 			t.Errorf("checkReachable(%q) = %v", listen, err)
 		}
+	}
+}
+
+func TestNodeListenAccepted(t *testing.T) {
+	for _, listen := range []string{"127.0.0.1:0", ":7000", "[::]:7000", "[::1]:0"} {
+		t.Run(listen, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(t.Context())
+			cancel()
+			var stderr logBuffer
+			if got := run(ctx, []string{"node", "--listen", listen}, io.Discard, &stderr); got != 0 {
+				t.Errorf("run() = %d, want 0; it logged:\n%s", got, stderr.String())
+			}
+		})
+	}
+}
+
+func TestNodeListenCheckedBeforeLoading(t *testing.T) {
+	var stderr logBuffer
+	if got := run(t.Context(), []string{"node", "--listen", "7000", "--serve", "m/0:1"}, io.Discard, &stderr); got != 2 {
+		t.Errorf("run() = %d, want 2; it logged:\n%s", got, stderr.String())
+	}
+	if got := stderr.String(); strings.Contains(got, "loading stages") || !strings.Contains(got, "--listen: ") {
+		t.Errorf("stderr = %q, want --listen error and no stage loading", got)
 	}
 }
 
