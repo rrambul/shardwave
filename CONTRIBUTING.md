@@ -17,7 +17,7 @@ what it leaves out.
 
 | To change | You need |
 |---|---|
-| The Go code | The Go version in [`go.mod`](go.mod), and `make` |
+| The Go code | The Go version in [`go.mod`](go.mod), `make`, and a C compiler such as `gcc` (needed on Linux and Windows by `make check` for the race detector; on Debian and Ubuntu, `sudo apt install build-essential`) |
 | The Python worker | [uv](https://docs.astral.sh/uv/), then `make sync-python`. It downloads PyTorch, which is large on Linux and Windows |
 | The project page in `site/` | Node.js 24, and no other packages |
 
