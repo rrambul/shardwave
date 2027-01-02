@@ -122,10 +122,12 @@ nodes it finds there, so nobody has to type an address into `--peers`. Start it
 like this on each machine:
 
 ```sh
-bin/shardwave node --mdns --listen 0.0.0.0:7000 --key .shardwave/node.key
+bin/shardwave node --mdns --listen 0.0.0.0:7001 --key .shardwave/node.key
 ```
 
-It is off by default, and it needs a `--listen` address that other machines can
+On a Mac, AirPlay Receiver often uses port 7000, so this example uses 7001.
+
+mDNS is off by default, and it needs a `--listen` address that other machines can
 reach. The node asks again every 10 s, so it also finds nodes that start later.
 It stops dialling a node that is gone and no longer answers. `--peers` still
 works, alone or together with `--mdns`.
@@ -234,7 +236,7 @@ On the Mac. Both sides should log `peer connected` with the other's ID:
 
 ```sh
 make build
-bin/shardwave node --listen 0.0.0.0:7000 --peers PC:7001 --key .shardwave/mac.key
+bin/shardwave node --listen 0.0.0.0:7001 --peers PC:7001 --key .shardwave/mac.key
 ```
 
 Then stop both nodes and split a model. On the PC:
