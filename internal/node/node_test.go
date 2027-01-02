@@ -373,6 +373,48 @@ func TestDisconnectDropsGuest(t *testing.T) {
 	})
 }
 
+func TestDisconnectKeepsOtherGuestSession(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		local := &fakeExecutor{}
+		nw, n, guest, _ := serving(t, local)
+		other := nw.host(3, 16)
+		connect(t, other, "node")
+		other.post(t, id(1), protocol.MsgExecute, execute(1, 'o', "other"))
+		if _, err := other.answer(t); err != nil {
+			t.Fatal(err)
+		}
+
+		guest.disconnect(n.cfg.Transport.(*fakeTransport))
+		synctest.Wait()
+		if got := local.calls(); slices.Contains(got, "release o") {
+			t.Errorf("released the connected guest's session: %q", got)
+		}
+	})
+}
+
+func TestDisconnectKeepsOtherPendingRequest(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		nw, n, guest, _ := serving(t, nil)
+		other := nw.host(3, 16)
+		connect(t, other, "node")
+		result := make(chan string, 1)
+		go func() {
+			resp, err := n.Remote(other.id).Execute(t.Context(), executor.Request{Input: protocol.NewU8(nil)})
+			if err != nil {
+				t.Error(err)
+			}
+			result <- string(resp.Output.Data)
+		}()
+		reqID := other.request(t)
+		guest.disconnect(n.cfg.Transport.(*fakeTransport))
+		synctest.Wait()
+		other.post(t, id(1), protocol.MsgResult, &protocol.Result{ID: reqID, Output: protocol.NewU8([]byte("ok"))})
+		if got := <-result; got != "ok" {
+			t.Errorf("Execute() = %q, want ok", got)
+		}
+	})
+}
+
 // The loop gets to a request only after the peer has lost the connection it
 // came on and opened another. The session of such a request would stay open
 // for as long as the peer is connected.
