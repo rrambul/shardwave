@@ -14,6 +14,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/rrambul/shardwave/internal/peer"
@@ -1120,4 +1121,72 @@ func wantNoGoroutines(t *testing.T) {
 		}
 		runtime.Gosched()
 	}
+}
+
+func TestWriteRenewsDeadlinePerChunk(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		const timeout = time.Second
+		local, remote := net.Pipe()
+		c := newConn(local, timeout)
+		var wg sync.WaitGroup
+		wg.Go(func() {
+			defer remote.Close()
+			buf := make([]byte, writeChunk)
+			for range 4 {
+				if _, err := io.ReadFull(remote, buf); err != nil {
+					t.Errorf("read chunk: %v", err)
+					return
+				}
+				time.Sleep(timeout / 2)
+			}
+		})
+		start := time.Now()
+		err := c.write(make([]byte, 4*writeChunk))
+		elapsed := time.Since(start)
+		_ = local.Close()
+		wg.Wait()
+		if err != nil || elapsed <= timeout {
+			t.Errorf("write took %v with error %v, want success after more than %v", elapsed, err, timeout)
+		}
+	})
+}
+
+func TestReadRenewsDeadlineWithinFrame(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		payload := []byte("slow but steady")
+		frame, err := encode(protocol.Frame{Type: protocol.MsgData, Payload: payload})
+		if err != nil {
+			t.Fatal(err)
+		}
+		local, remote := net.Pipe()
+		c := newConn(local, 0)
+		c.in.timeout = time.Second
+		close(c.announced)
+		inbox := make(chan transport.Message, 1)
+		var wg sync.WaitGroup
+		wg.Go(func() {
+			defer remote.Close()
+			for part := range slices.Chunk(frame, len(frame)/4) {
+				if _, err := remote.Write(part); err != nil {
+					t.Errorf("write part: %v", err)
+					return
+				}
+				time.Sleep(c.in.timeout / 2)
+			}
+		})
+		err = c.readLoop(inbox)
+		_ = local.Close()
+		wg.Wait()
+		if err != nil {
+			t.Fatal(err)
+		}
+		select {
+		case msg := <-inbox:
+			if !bytes.Equal(msg.Payload, payload) {
+				t.Errorf("payload = %q, want %q", msg.Payload, payload)
+			}
+		default:
+			t.Fatal("missing frame")
+		}
+	})
 }
